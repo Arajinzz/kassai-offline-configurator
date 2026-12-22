@@ -12,6 +12,7 @@ the official tool doesn't allow.
 | Tab | Features |
 |---|---|
 | **Device** | Model, firmware version, pedal detection. **Factory reset**, with an optional backup first. |
+| **Profiles** | Named setups (e.g. *Tekken*, *SF6*) you can switch in one click, from the tab or the top-bar switcher. Shows which profile is on the controller now. |
 | **Controller map** | Remap the buttons used in controller (console) mode, **including duplicates** (e.g. two buttons sending Up). Xbox or PlayStation labels. Export/import. |
 | **SOCD** | Left+Right and Up+Down resolution: Neutral, either direction wins, first input wins, last input wins, or off. |
 | **Actuation** | For Hall-effect buttons 5–15: Mode 1 fixed point, Mode 2 separate press/release, Mode 3 Rapid Trigger, Mode 4 speed RT. Switch travel (1.0/1.5/2.0 mm), keyboard input speed S1–S5, live travel view, actuation reset. |
@@ -50,6 +51,15 @@ Then open http://127.0.0.1:8000/kassai-offline.html.
 - Keyboard-mode layers, macros and dynamic keystrokes only apply in keyboard mode.
 
 ## How-tos
+
+**Profiles (Tekken, SF6, …)**
+1. Set up the controller for a game (controller map, SOCD, actuation).
+2. Profiles → type a name → **Save current as profile**. By default a profile holds the controller map, SOCD and actuation; tick *Keyboard mode* to include layers, macros and DK as well.
+3. To switch, use **Apply to controller** on a profile, or the **Profile** picker and **Apply** in the top bar. It takes a few seconds; the setup is then stored on the controller and works in controller mode and on consoles.
+4. The profile currently on the controller gets a green "on the controller now" mark. If your current settings aren't saved in any profile, you're warned before they're overwritten.
+5. Profiles are saved in your browser. Use **Export all profiles** to back them up or share them, and **Import** to load them (a full backup file can be imported as a profile too).
+
+Switch travel (1.0/1.5/2.0 mm) is never part of a profile, because it describes the physical buttons installed.
 
 **Two buttons on the same direction (e.g. an extra Up)**
 Controller map → click the button → pick *Up* → **Write to device**. An orange outline means the change isn't saved yet.
@@ -99,4 +109,5 @@ npm run backup       # read-only full backup to tools/full-backup-latest.json
 npm run test:write   # backs up, writes test values to unused slots, then restores and verifies
 npm run test:ui      # opens every tab in a headless DOM against the controller
 npm run test:pad     # input-test tab with a simulated gamepad (no hardware needed)
+npm run test:profiles # backs up, saves/applies test profiles, then restores the controller
 ```

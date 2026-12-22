@@ -68,6 +68,9 @@
   <button id="bBackup" disabled title="Read every setting from the controller and save as a JSON file">Backup all…</button>
   <button id="bRestore" disabled title="Write a full backup JSON back to the controller">Restore all…</button>
   <input id="fRestore" type="file" accept=".json" hidden>
+  <span style="margin-left:14px" class="note">Profile:</span>
+  <select id="profSel" disabled></select>
+  <button id="bProfApply" disabled>Apply</button>
   <span id="status">Not connected</span>
 </header>
 <nav id="nav"></nav>
@@ -394,6 +397,22 @@ const MACRO = {
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v || 0)));
 
+/* Readers shared by backup and profiles */
+async function readTravelAll() { const t = {}; for (const k of ANALOG_KEYS) t[k] = await TRAVEL.readKey(k); return t; }
+async function readKeyboardAll() {
+  const d = { inputSpeed: await TRAVEL.readSpeed(), layers: {}, macros: {}, dk: {} };
+  const orig = await KB.getLayer(); d.activeLayer = orig;
+  for (let l = 1; l <= 5; l++) {
+    await KB.setLayer(l);
+    const keys = {}; for (let k = 1; k <= 24; k++) if (k !== 20) keys[k] = await KB.readKey(k);
+    d.layers[l] = { name: await KB.readName(l), keys };
+  }
+  await KB.setLayer(orig);
+  for (let n = 1; n <= 14; n++) d.macros[n] = MACRO.trimRaw(await MACRO.readRaw(n));
+  for (let n = 1; n <= 14; n++) d.dk[n] = await DK.read(n);
+  return d;
+}
+
 /* =========================== UI helpers =========================== */
 function keyEl(k, label, { abs = true, cls = "", onclick, sub } = {}) {
   const e = h("div", { class: "key " + (k <= 4 ? "dir " : "") + cls, onclick }, h("b", {}, label), h("small", {}, sub ?? `key ${k}`));
@@ -479,6 +498,143 @@ async function factoryResetAll(withBackup) {
   });
   show(current);
 }
+
+/* ---------- Profiles (stored in the browser; applied to the controller on demand) ---------- */
+const PART_INFO = {
+  map: { label: "Controller map", keys: ["controllerMap"] },
+  socd: { label: "SOCD", keys: ["socd"] },
+  travel: { label: "Actuation", keys: ["travel"] },
+  keyboard: { label: "Keyboard mode (layers, macros, DK, input speed)", keys: ["layers", "macros", "dk", "inputSpeed", "activeLayer"] },
+};
+const FACTORY_PROFILE = { id: "factory", builtin: true, name: "Factory defaults", data: {
+  controllerMap: { ...GP_DEFAULT }, socd: { vertical: 1, horizontal: 1, enabled: true },
+  travel: Object.fromEntries(ANALOG_KEYS.map(k => [k, { mode: 3, press: 3, release: 3, speed: 2, rt: 2 }])) } };
+const PROF = {
+  KEY: "kassai.profiles.v1",
+  ok: (() => { try { localStorage.setItem("kassai.t", "1"); localStorage.removeItem("kassai.t"); return true; } catch { return false; } })(),
+  mem: [],   // fallback when the browser blocks storage
+  list() { if (!PROF.ok) return PROF.mem; try { return JSON.parse(pref.get(PROF.KEY) || "[]"); } catch { return []; } },
+  all() { return [...PROF.list(), FACTORY_PROFILE]; },
+  store(l) { if (PROF.ok) pref.set(PROF.KEY, JSON.stringify(l)); else PROF.mem = l; refreshProfileSelect(); },
+  parts(p) { return Object.keys(PART_INFO).filter(k => PART_INFO[k].keys.some(x => p.data[x] != null)); },
+  async capture(parts) {
+    const d = {};
+    if (parts.map) d.controllerMap = await GP.read();
+    if (parts.socd) d.socd = await SOCD.read();
+    if (parts.travel) d.travel = await readTravelAll();
+    if (parts.keyboard) Object.assign(d, await readKeyboardAll());
+    return d;
+  },
+  async apply(p) { await restoreAll({ format: "kassai-offline-backup", ...p.data }); },
+};
+// Fast snapshot used to tell which profile is currently on the controller (keyboard part is not compared).
+async function readFastState() { return { controllerMap: await GP.read(), socd: await SOCD.read(), travel: await readTravelAll() }; }
+const sameSocd = (a, b) => a.enabled === b.enabled && (!a.enabled || (a.vertical === b.vertical && a.horizontal === b.horizontal));
+function profileMatches(p, cur) {
+  const d = p.data; let checked = 0;
+  if (d.controllerMap) { checked++; for (let k = 1; k <= 24; k++) if (+d.controllerMap[k] !== cur.controllerMap[k]) return false; }
+  if (d.socd) { checked++; if (!sameSocd(d.socd, cur.socd)) return false; }
+  if (d.travel) { checked++; for (const k of ANALOG_KEYS) { const a = d.travel[k], b = cur.travel[k]; if (a && JSON.stringify(TRAVEL.encode(a)) !== JSON.stringify(TRAVEL.encode(b))) return false; } }
+  return checked > 0;
+}
+const SOCD_NAMES = { horizontal: { 1: "Neutral", 2: "Left wins", 3: "Right wins", 4: "First wins", 5: "Last wins" }, vertical: { 1: "Neutral", 2: "Up wins", 3: "Down wins", 4: "First wins", 5: "Last wins" } };
+function profileSummary(p) {
+  const d = p.data, out = [];
+  if (d.controllerMap) {
+    const ch = []; for (let k = 1; k <= 24; k++) if (k !== 20 && +d.controllerMap[k] !== k) ch.push(`key ${k}→${gpLabel(gpName(+d.controllerMap[k]))}`);
+    out.push("Map: " + (ch.length ? ch.join(", ") : "default"));
+  }
+  if (d.socd) out.push("SOCD: " + (d.socd.enabled ? `L+R ${SOCD_NAMES.horizontal[d.socd.horizontal]}, U+D ${SOCD_NAMES.vertical[d.socd.vertical]}` : "off (raw)"));
+  if (d.travel) {
+    const f = b => (b / 10).toFixed(1), groups = {};
+    for (const k of ANALOG_KEYS) { const s = d.travel[k]; if (!s) continue;
+      const t = s.mode === 1 ? `fixed ${f(s.press)}mm` : s.mode === 2 ? `press ${f(s.press)} / release ${f(s.release)}mm` : s.mode === 3 ? `RT ${f(s.press)}mm ±${f(s.rt)}` : `speed RT ${f(s.release)}mm s${s.speed}`;
+      (groups[t] ||= []).push(k); }
+    const g = Object.entries(groups);
+    out.push("Actuation: " + (g.length === 1 ? g[0][0] + " (all)" : g.map(([t, ks]) => `${t} on ${ks.join(",")}`).join("; ")));
+  }
+  if (d.layers) out.push("Keyboard: " + Object.values(d.layers).map((L, i) => L.name || "M" + (i + 1)).join(" / ") + ` · ${Object.values(d.macros || {}).filter(m => m.length).length} macro(s)`);
+  return out;
+}
+function refreshProfileSelect() {
+  const sel = $("profSel"); if (!sel) return;
+  const cur = sel.value; sel.innerHTML = "";
+  sel.append(h("option", { value: "" }, "— choose profile —"), ...PROF.all().map(p => h("option", { value: p.id, selected: p.id === cur }, p.name)));
+}
+async function applyProfile(p, { quiet = false } = {}) {
+  if (!HID.dev) return;
+  await busy(`Applying “${p.name}”…`, async () => {
+    if (!quiet) {
+      const cur = await readFastState();
+      const saved = PROF.all().some(q => profileMatches(q, cur));
+      if (!saved && !confirm(`The controller's current settings are not saved in any profile and will be overwritten by “${p.name}”. Continue?\n(Tip: cancel and use “Save current as profile” first.)`)) return;
+    }
+    await PROF.apply(p);
+    log(`✔ applied profile “${p.name}” (${PROF.parts(p).map(x => PART_INFO[x].label.split(" (")[0]).join(", ")})`);
+  });
+  show(current);
+}
+page("profiles", "Profiles", async (el) => {
+  el.innerHTML = "";
+  const cur = HID.dev ? await readFastState() : null;
+  const top = h("div", { class: "card", style: "max-width:900px" });
+  el.append(top);
+  if (!PROF.ok) top.append(h("p", { class: "warn" }, "This browser blocks local storage for this page, so profiles are only kept until you close it. Export them, or open the page via http://127.0.0.1 (see README) to keep them."));
+  const checks = { map: true, socd: true, travel: true, keyboard: false };
+  const nameIn = h("input", { type: "text", placeholder: "e.g. Tekken 8", style: "width:220px" });
+  top.append(h("h2", {}, "Save the controller's current settings as a profile"),
+    h("div", { class: "flex" }, nameIn,
+      ...Object.entries(PART_INFO).map(([k, v]) => h("label", {}, h("input", { type: "checkbox", checked: checks[k], onchange: e => checks[k] = e.target.checked }), " " + v.label))),
+    h("div", { class: "flex", style: "margin-top:8px" },
+      h("button", { class: "primary", disabled: !HID.dev, onclick: () => busy("Reading settings…", async () => {
+        const name = nameIn.value.trim(); if (!name) { alert("Give the profile a name."); return; }
+        if (!Object.values(checks).some(Boolean)) { alert("Pick at least one part to include."); return; }
+        const list = PROF.list();
+        const existing = list.find(p => p.name.toLowerCase() === name.toLowerCase());
+        if (existing && !confirm(`Overwrite the existing profile “${existing.name}”?`)) return;
+        const data = await PROF.capture(checks);
+        const p = { id: existing?.id || "p" + Date.now().toString(36), name, created: existing?.created || new Date().toISOString(), updated: new Date().toISOString(), data };
+        PROF.store(existing ? list.map(q => q.id === p.id ? p : q) : [...list, p]);
+        log(`✔ saved profile “${name}”`); show("profiles");
+      }) }, "Save current as profile"),
+      h("span", { class: "note" }, "Profiles live in this browser. The controller holds one setup at a time; applying a profile writes it to the controller, where it also works in controller mode and on consoles.")));
+  const listCard = h("div", { style: "max-width:900px" });
+  el.append(listCard);
+  for (const p of PROF.all()) {
+    const active = cur && profileMatches(p, cur);
+    const card = h("div", { class: "card", style: active ? "border-color:var(--ok)" : "" },
+      h("div", { class: "flex" }, h("b", { style: "font-size:15px" }, p.name), p.builtin ? h("span", { class: "note" }, "built-in") : null,
+        active ? h("span", { style: "color:var(--ok)" }, "● on the controller now") : null,
+        h("span", { class: "note", style: "margin-left:auto" }, "Includes: " + PROF.parts(p).map(x => PART_INFO[x].label.split(" (")[0]).join(", "))),
+      h("div", { class: "note", style: "margin:6px 0" }, profileSummary(p).map(s => h("div", {}, s))),
+      h("div", { class: "flex" },
+        h("button", { class: "primary", disabled: !HID.dev, onclick: () => applyProfile(p) }, "Apply to controller"),
+        p.builtin ? null : h("button", { disabled: !HID.dev, onclick: () => busy("Reading settings…", async () => {
+          if (!confirm(`Replace “${p.name}” with the controller's current settings (same parts)?`)) return;
+          const parts = Object.fromEntries(PROF.parts(p).map(k => [k, true]));
+          p.data = await PROF.capture(parts); p.updated = new Date().toISOString();
+          PROF.store(PROF.list().map(q => q.id === p.id ? p : q)); log(`✔ updated profile “${p.name}”`); show("profiles");
+        }) }, "Update from controller"),
+        p.builtin ? null : h("button", { onclick: () => { const n = prompt("New name", p.name); if (n?.trim()) { p.name = n.trim(); PROF.store(PROF.list().map(q => q.id === p.id ? p : q)); show("profiles"); } } }, "Rename"),
+        h("button", { onclick: () => { const c = JSON.parse(JSON.stringify(p)); Object.assign(c, { id: "p" + Date.now().toString(36), name: p.name + " (copy)", builtin: undefined, created: new Date().toISOString() }); PROF.store([...PROF.list(), c]); show("profiles"); } }, "Duplicate"),
+        h("button", { onclick: () => download(`kassai-profile-${p.name.replace(/[^\w-]+/g, "_")}.json`, { format: "kassai-profile", version: 1, profiles: [p] }) }, "Export"),
+        p.builtin ? null : h("button", { onclick: () => { if (confirm(`Delete profile “${p.name}”?`)) { PROF.store(PROF.list().filter(q => q.id !== p.id)); show("profiles"); } } }, "Delete")));
+    listCard.append(card);
+  }
+  el.append(h("div", { class: "card", style: "max-width:900px" }, h("h2", {}, "Share / back up profiles"), h("div", { class: "flex" },
+    h("button", { onclick: () => download("kassai-profiles.json", { format: "kassai-profile", version: 1, profiles: PROF.list() }) }, "Export all profiles"),
+    h("button", { onclick: async () => {
+      const j = await pickFile(); if (!j) return;
+      let incoming = [];
+      if (j.format === "kassai-profile") incoming = j.profiles || [];
+      else if (j.format === "kassai-offline-backup") { const { format, version, date, firmware, travelTypes, keyDisable, ...data } = j; incoming = [{ name: "Backup " + (date || "").slice(0, 10), data }]; }
+      else { alert("Not a profile or backup file."); return; }
+      const list = PROF.list();
+      for (const p of incoming) { if (p.builtin) continue; list.push({ ...p, id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: list.some(q => q.name === p.name) ? p.name + " (imported)" : p.name }); }
+      PROF.store(list); log(`✔ imported ${incoming.length} profile(s)`); show("profiles");
+    } }, "Import profiles / backup file…")),
+    h("p", { class: "note" }, "Importing a full backup turns it into a profile with every part. Profile files contain only controller settings.")));
+});
 
 /* ---------- Controller map ---------- */
 page("gp", "Controller map", async (el, P) => {
@@ -804,19 +960,9 @@ async function backupAll() {
   b.controllerMap = await GP.read();
   b.socd = await SOCD.read();
   const tt = await TRAVEL.readTypes(); b.travelTypes = tt.types;
-  b.travel = {}; for (const k of ANALOG_KEYS) b.travel[k] = await TRAVEL.readKey(k);
-  b.inputSpeed = await TRAVEL.readSpeed();
+  b.travel = await readTravelAll();
   b.keyDisable = await KB.readDisable();
-  const orig = await KB.getLayer(); b.activeLayer = orig;
-  b.layers = {};
-  for (let l = 1; l <= 5; l++) {
-    await KB.setLayer(l);
-    const keys = {}; for (let k = 1; k <= 24; k++) if (k !== 20) keys[k] = await KB.readKey(k);
-    b.layers[l] = { name: await KB.readName(l), keys };
-  }
-  await KB.setLayer(orig);
-  b.macros = {}; for (let n = 1; n <= 14; n++) b.macros[n] = MACRO.trimRaw(await MACRO.readRaw(n));
-  b.dk = {}; for (let n = 1; n <= 14; n++) b.dk[n] = await DK.read(n);
+  Object.assign(b, await readKeyboardAll());
   return b;
 }
 async function restoreAll(b) {
@@ -852,7 +998,7 @@ async function attach(d) {
   if (!d.opened) await d.open();
   HID.dev = d; d.addEventListener("inputreport", HID.onReport);
   $("status").textContent = "Connected: " + d.productName; $("status").className = "ok";
-  $("bBackup").disabled = $("bRestore").disabled = false;
+  $("bBackup").disabled = $("bRestore").disabled = $("profSel").disabled = $("bProfApply").disabled = false;
   log(`connected ${d.productName}`);
   HID.events.add(ev => { if (ev[0] === 0x55 && ev[3] === 21) { S.layer = ev[4]; log("controller switched to layer M" + ev[4]); } });
   try { await refreshInfo(); } catch (e) { log("info read failed: " + e.message); }
@@ -872,9 +1018,11 @@ $("bRestore").onclick = async () => {
   await busy("Restoring all settings…", async () => { await restoreAll(b); log("✔ restore complete"); show(current); });
 };
 navigator.hid?.addEventListener("disconnect", e => {
-  if (e.device === HID.dev) { HID.dev = null; $("status").textContent = "Disconnected"; $("status").className = ""; $("bBackup").disabled = $("bRestore").disabled = true; show("info"); }
+  if (e.device === HID.dev) { HID.dev = null; $("status").textContent = "Disconnected"; $("status").className = ""; $("bBackup").disabled = $("bRestore").disabled = $("profSel").disabled = $("bProfApply").disabled = true; show("info"); }
 });
 
+$("bProfApply").onclick = () => { const p = PROF.all().find(q => q.id === $("profSel").value); if (p) applyProfile(p); else alert("Choose a profile first."); };
+refreshProfileSelect();
 // Build nav
 for (const [id, p] of Object.entries(pages)) { p.btn = h("button", { onclick: () => show(id) }, p.title); $("nav").append(p.btn); $("main").append(p.el); }
 show("info");

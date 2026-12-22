@@ -6,7 +6,8 @@
     "backup": "node test-backup.js ../kassai-offline.html ../tools/full-backup-latest.json",
     "test:write": "node test-write.js ../kassai-offline.html backup-before-test.json",
     "test:ui": "node ui-test.js ../kassai-offline.html",
-    "test:pad": "node ui-pad.js ../kassai-offline.html"
+    "test:pad": "node ui-pad.js ../kassai-offline.html",
+    "test:profiles": "node ui-prof.js ../kassai-offline.html"
   },
   "dependencies": { "jsdom": "^24.0.0", "node-hid": "^3.0.0" }
 }
