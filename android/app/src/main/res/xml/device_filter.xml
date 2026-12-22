@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Varmilo Kassai X / Kassai 01 (0x3783) -->
+    <usb-device vendor-id="14211" />
+</resources>

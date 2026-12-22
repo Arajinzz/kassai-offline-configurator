@@ -4,3 +4,12 @@ __pycache__/
 kassai-backup-*.json
 tests/backup-before-test.json
 tools/full-backup-latest.json
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.p12
+*.jks
+*.keystore

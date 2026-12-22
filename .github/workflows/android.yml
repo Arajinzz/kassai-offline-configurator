@@ -1,0 +1,65 @@
+name: Android app
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["android/**", "kassai-offline.html", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KASSAI_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kassai-release.p12"
+            echo "KASSAI_KEYSTORE=$RUNNER_TEMP/kassai-release.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key secret; the APK is signed with a throwaway debug key."
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          KASSAI_KEYSTORE_PASSWORD: ${{ secrets.KASSAI_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="0.0.0-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          export VERSION_NAME="$V"
+          export VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/kassai-configurator.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kassai-configurator-apk
+          path: kassai-configurator.apk
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "See the README."
+          gh release upload "$GITHUB_REF_NAME" kassai-configurator.apk kassai-offline.html --clobber
