@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kassai X — Offline Configurator</title>
 <style>
   :root { --bg:#16171b; --panel:#202228; --panel2:#272a31; --line:#33363f; --fg:#e8e8ea; --dim:#9a9ca5; --acc:#fb637e; --ok:#5ccf8a; --warn:#f0b35a; }
@@ -24,7 +25,7 @@
   .page { display:none; } .page.on { display:block; }
   .cols { display:grid; grid-template-columns: 640px minmax(320px, 1fr); gap:24px; align-items:start; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
-  .board { position:relative; width:640px; height:330px; background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+  .board { position:relative; width:100%; max-width:640px; aspect-ratio:640/330; background:var(--panel); border:1px solid var(--line); border-radius:14px; container-type:inline-size; }
   .key { position:absolute; width:62px; height:62px; margin:-31px 0 0 -31px; border-radius:50%; background:#2c2f37; border:2px solid #444852;
          display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; user-select:none; text-align:center; overflow:hidden; }
   .key.dir { border-color:#6b6f7a; }
@@ -59,6 +60,33 @@
   .tabs2 button.on { border-color:var(--acc); color:var(--acc); }
   #busy { position:fixed; inset:0; background:#0008; display:none; align-items:center; justify-content:center; z-index:50; font-size:16px; }
   #busy.on { display:flex; }
+  /* the board scales with its width (positions are percentages, key size follows the board) */
+  .board .key { width:9.7cqw; height:9.7cqw; margin:-4.85cqw 0 0 -4.85cqw; }
+  .board .key b { font-size:max(8px, 1.8cqw); max-width:8.8cqw; } .board .key small { font-size:max(7px, 1.55cqw); }
+  .cols > * { min-width:0; }
+  @media (max-width: 1000px) { .cols { grid-template-columns:minmax(0, 1fr); } }
+  @media (max-width: 700px) {
+    body { font-size:15px; }
+    header { padding:8px 10px; gap:6px; position:static; }
+    h1 { font-size:15px; width:100%; margin:0; }
+    header .note[style] { display:none; }
+    #status { width:100%; margin-left:0; font-size:13px; order:10; }
+    #profSel { flex:1 1 auto; min-width:calc(100% - 100px); }
+    nav { flex-wrap:nowrap; overflow-x:auto; padding:8px 10px 0; position:sticky; top:0; background:var(--bg); z-index:5; scrollbar-width:none; }
+    nav button { flex:none; }
+    main { padding:10px; }
+    .card { padding:12px; border-radius:12px; overflow-x:auto; }
+    button, select, input:not([type=checkbox]):not([type=radio]):not([type=range]) { min-height:40px; }
+    button.small { min-height:32px; }
+    input[type=text] { max-width:100%; }
+    [style*="max-width"] { max-width:100% !important; }
+    label.f { flex-wrap:wrap; } label.f > span:first-child { min-width:0; width:100%; }
+    .row .key { min-width:64px; }
+    .board .key small { display:none; }
+    .grid3 { grid-template-columns:repeat(2, 1fr); }
+    .steps .step input[type=text] { width:100% !important; }
+    pre#log { height:120px; }
+  }
 </style>
 </head>
 <body>
@@ -416,7 +444,7 @@ async function readKeyboardAll() {
 /* =========================== UI helpers =========================== */
 function keyEl(k, label, { abs = true, cls = "", onclick, sub } = {}) {
   const e = h("div", { class: "key " + (k <= 4 ? "dir " : "") + cls, onclick }, h("b", {}, label), h("small", {}, sub ?? `key ${k}`));
-  if (abs && POS[k]) { e.style.left = POS[k][0] + "px"; e.style.top = POS[k][1] + "px"; }
+  if (abs && POS[k]) { e.style.left = (POS[k][0] / 6.4) + "%"; e.style.top = (POS[k][1] / 3.3) + "%"; }
   e.dataset.key = k; return e;
 }
 function boardWith(keys, makeEl) { const b = h("div", { class: "board" }); keys.forEach(k => b.append(makeEl(k, true))); return b; }
@@ -468,7 +496,7 @@ page("info", "Device", async (el) => {
   el.innerHTML = "";
   const c = h("div", { class: "card" }, h("h2", {}, "Device"));
   el.append(c);
-  if (!HID.dev) { c.append(h("p", {}, "Click Connect and select the Kassai. Works fully offline in Chrome or Edge (WebHID).")); return; }
+  if (!HID.dev) { c.append(h("p", {}, "Click Connect and select the Kassai. Works fully offline in Chrome or Edge (WebHID).")); c.append(h("p", { class: "note" }, "Unofficial tool, not affiliated with Varmilo, provided as is: use at your own risk. Back up before changing settings.")); return; }
   const i = S.info;
   c.append(h("table", {}, h("tbody", {},
     h("tr", {}, h("td", {}, "Product"), h("td", {}, HID.dev.productName + ` (pid 0x${HID.dev.productId.toString(16)})`)),
@@ -709,7 +737,7 @@ page("travel", "Actuation", async (el, P) => {
       if (live && ok) { const bar = h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, (depth[k] || 0) / 1.5)}%` })); e.append(bar); }
       return e;
     };
-    left.append(h("h2", {}, "Click buttons to select them (multi-select), then edit on the right"), boardWith(Object.keys(POS).map(Number), mk),
+    left.append(h("h2", {}, "Click buttons to select them (multi-select), then edit their settings"), boardWith(Object.keys(POS).map(Number), mk),
       h("div", { class: "flex", style: "margin-top:10px" },
         h("button", { onclick: () => { sel = new Set(ANALOG_KEYS); draw(); } }, "Select all"),
         h("button", { onclick: () => { sel.clear(); draw(); } }, "Clear selection"),

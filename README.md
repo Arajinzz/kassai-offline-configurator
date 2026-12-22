@@ -5,7 +5,8 @@ It's a single HTML file that talks to the controller over WebHID. It needs no in
 and no account, and can do everything the official web tool (fk2.varmilo.com) does, plus a few things
 the official tool doesn't allow.
 
-> Unofficial project, not affiliated with Varmilo. Use at your own risk, and take a backup first (see below).
+> [!WARNING]
+> **Disclaimer: use at your own risk.** This is an unofficial, community-made tool, not affiliated with or endorsed by Varmilo. It was built by reverse-engineering the controller's protocol and is provided "as is", without warranty of any kind. The author is **not responsible** for any damage, data loss, bricked or malfunctioning controllers, voided warranties, or any other consequence of using it. By using this software you accept full responsibility. Take a backup first (see below).
 
 ## What it can do
 
@@ -122,3 +123,7 @@ npm run test:ui      # opens every tab in a headless DOM against the controller
 npm run test:pad     # input-test tab with a simulated gamepad (no hardware needed)
 npm run test:profiles # backs up, saves/applies test profiles, then restores the controller
 ```
+
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind, express or implied. It is not affiliated with, endorsed by or supported by Varmilo. The protocol was reverse-engineered, so some behaviour may be wrong or may change with firmware updates. In no event shall the author be liable for any claim, damages or other liability, including a bricked or damaged controller, lost settings or a voided warranty, arising from the use of this software. Use it at your own risk.
