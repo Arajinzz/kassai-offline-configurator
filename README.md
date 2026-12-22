@@ -5,6 +5,18 @@ It's a single HTML file that talks to the controller over WebHID. It needs no in
 and no account, and can do everything the official web tool (fk2.varmilo.com) does, plus a few things
 the official tool doesn't allow.
 
+**Supported models**
+
+| Model | USB product id | Status |
+|---|---|---|
+| Kassai X / Kassai 01 | `0x61` | Tested on real hardware |
+| HA10 | `0x44` | **Experimental**: untested |
+| HA10 left-handed | `0x53` | **Experimental**: untested |
+| HA10+ | `0x74` | **Experimental**: untested |
+| Kassai (`0x40`) | `0x40` | **Experimental**: untested |
+
+Other Varmilo devices (keyboards, foot pedals) share the vendor id but are refused, and nothing is sent to them.
+
 > [!WARNING]
 > **Disclaimer: use at your own risk.** This is an unofficial, community-made tool, not affiliated with or endorsed by Varmilo. It was built by reverse-engineering the controller's protocol and is provided "as is", without warranty of any kind. The author is **not responsible** for any damage, data loss, bricked or malfunctioning controllers, voided warranties, or any other consequence of using it. By using this software you accept full responsibility. Take a backup first (see below).
 
@@ -16,7 +28,7 @@ the official tool doesn't allow.
 | **Profiles** | Named setups (e.g. *Tekken*, *SF6*) you can switch in one click, from the tab or the top-bar switcher. Shows which profile is on the controller now. |
 | **Controller map** | Remap the buttons used in controller (console) mode, **including duplicates** (e.g. two buttons sending Up). Xbox or PlayStation labels. Export/import. |
 | **SOCD** | Left+Right and Up+Down resolution: Neutral, either direction wins, first input wins, last input wins, or off. |
-| **Actuation** | For Hall-effect buttons 5–15: Mode 1 fixed point, Mode 2 separate press/release, Mode 3 Rapid Trigger, Mode 4 speed RT. Switch travel (1.0/1.5/2.0 mm), keyboard input speed S1–S5, live travel view, actuation reset. |
+| **Actuation** | For Hall-effect buttons (5–15 on the Kassai, every main key on the HA10): Mode 1 fixed point, Mode 2 separate press/release, Mode 3 Rapid Trigger, Mode 4 speed RT. Switch travel (1.0/1.5/2.0 mm), keyboard input speed S1–S5, live travel view, actuation reset. |
 | **Keyboard mode** | Layers M1–M5 (renameable). Each button can send a key, combo, media key, mouse button or move, macro, dynamic keystroke or FN. Layer export/import, keyboard reset. |
 | **Macros** | M1–M14 step editor: tap/press/release, delay, random delay, typed text, mouse moves (max 508 bytes each). |
 | **Dynamic keystroke** | DK1–DK14: up to 4 actions per button depending on press depth. |
@@ -49,6 +61,21 @@ Chrome on Android can't talk to the controller (no WebHID), so there is a small 
 3. Open the app, tap **Connect** and allow USB access. Everything works as on the PC, including profiles.
 
 Profiles saved in the app stay in the app; use **Export all profiles** on the PC and **Import** in the app to move them over. Exported files go to *Downloads/Kassai*. iPhones can't do this at all (iOS doesn't allow USB HID access).
+
+## HA10 / HA10+ (experimental)
+
+The HA10 family is handled by the same official configurator as the Kassai, and its code shows the same protocol: the same commands for SOCD, actuation, keyboard layers, macros, DK, key test, backup and factory reset. The differences are known from that code and handled here:
+- a different button layout and numbering (main keys 1–18, or 1–19 on the HA10+), drawn from the official layout files;
+- every main key is Hall-effect, so every key has actuation and Rapid Trigger settings;
+- a longer controller-map frame (`55 1B 70 29`, 28 slots) and its own function codes (mirrored on the left-handed model).
+
+None of it has been tested on a real HA10, which is why it's marked experimental:
+- Reading settings works as on the Kassai and is safe.
+- The **first time** a setting is written, the page asks you to confirm and **saves a full backup file first**.
+- Backups, profiles and exported maps/layers are tied to the model, and a file from another model is refused.
+- If something ends up wrong, use **Restore all** with the safety backup, or **Factory reset** on the Device tab (the same firmware command the official tool uses).
+
+If you own one, feedback is very welcome: open an issue saying what worked and what didn't.
 
 ## Keyboard mode vs controller mode
 

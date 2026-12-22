@@ -81,3 +81,17 @@ where it says otherwise.
 - Read `55 01 56 AB` → bytes 4–27; write `55 13 68 2B b1..b24`.
 - Factory reset sets every key to `01`, which confirms that `01` means enabled. The 00/FF mix seen before the
   reset was uninitialised memory. `00` = disabled is taken from the official UI and hasn't been tested on hardware.
+
+## HA10 family (from the official configurator's code; untested on hardware)
+Products: HA10 `0x44`, HA10 left-handed `0x53`, HA10+ `0x74` (same vendor id `0x3783`). The official tool uses separate
+"HA10…" page components that send the same commands as the Kassai ("LDH…") pages, except:
+- **Keys:** main keys 1–18 (HA10+: 1–19), function keys 19–22 (HA10+: 20–23, defaults Tab/ESC/Win+G/Right in keyboard mode),
+  pedal/extra keys 24–27 (HA10+: 25–28). Key 23 (HA10+: 24) is not used.
+- **Actuation:** every main key is Hall-effect. Travel types: read `55 03 58 D3` → byte `4+k` per key; write
+  `55 10 65 53 02 t1..t19` (one byte per key 1–19; the Kassai frame is the same layout with keys 1–4 = 0 and 15 keys).
+- **Controller map:** read `55 1B 70 A9 00 00` → byte `k+3` per slot; write `55 1B 70 29 s1..s28`.
+  Function codes (HA10 / HA10+ offset by one from 19 on): 2 Back, 4 Left (left-handed: Right), 5 Down, 6 Right (left-handed: Left),
+  7 X, 8 Y, 9 RB, 10 LB, 11 A, 12 B, 13 RT, 14 LT, 15 LS (left-handed: RS), 16 Up, 17 RS (left-handed: LS),
+  19 Start, 20 Guide, 21 Unused, 22 Update, 24–27 Up/Right/Down/Left (pedal). Codes 1, 3, 18 (and 19 on the HA10+) have no label.
+- SOCD, keyboard layers (`A0`/`20`–`27`, names `A8`/`28`), macros (`C0`/`40`), DK (`D2`/`52`), input speed, live travel,
+  key test, device info and factory reset (`55 02 57 11 02`) use the same frames as the Kassai.
