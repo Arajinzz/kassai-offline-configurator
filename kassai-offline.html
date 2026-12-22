@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kassai X — Offline Configurator</title>
+<style>
+  :root { --bg:#16171b; --panel:#202228; --panel2:#272a31; --line:#33363f; --fg:#e8e8ea; --dim:#9a9ca5; --acc:#fb637e; --ok:#5ccf8a; --warn:#f0b35a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:10px; padding:12px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; position:sticky; top:0; background:var(--bg); z-index:5; }
+  h1 { font-size:17px; margin:0 10px 0 0; }
+  nav { display:flex; gap:4px; padding:10px 20px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  nav button { border-radius:8px 8px 0 0; border-bottom:none; }
+  nav button.on { background:var(--panel2); border-color:var(--acc); color:var(--acc); }
+  button, select, input { background:var(--panel); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 11px; font:inherit; }
+  input[type=number] { width:80px; } input[type=text] { width:160px; }
+  input[type=range] { padding:0; accent-color:var(--acc); }
+  button { cursor:pointer; } button:hover:not(:disabled) { border-color:var(--acc); }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button.small { padding:3px 8px; font-size:12px; }
+  button:disabled { opacity:.4; cursor:default; }
+  #status { margin-left:auto; color:var(--dim); } #status.ok { color:var(--ok); }
+  main { padding:20px; }
+  .page { display:none; } .page.on { display:block; }
+  .cols { display:grid; grid-template-columns: 640px minmax(320px, 1fr); gap:24px; align-items:start; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .board { position:relative; width:640px; height:330px; background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+  .key { position:absolute; width:62px; height:62px; margin:-31px 0 0 -31px; border-radius:50%; background:#2c2f37; border:2px solid #444852;
+         display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; user-select:none; text-align:center; overflow:hidden; }
+  .key.dir { border-color:#6b6f7a; }
+  .key.changed { border-color:var(--warn); }
+  .key.sel { outline:3px solid var(--acc); outline-offset:2px; }
+  .key.lit { background:var(--acc); }
+  .key.off { opacity:.35; text-decoration:line-through; }
+  .key.na { opacity:.25; cursor:default; }
+  .key b { font-size:11.5px; line-height:1.1; max-width:56px; word-break:break-word; } .key small { color:var(--dim); font-size:10px; }
+  .row { display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; }
+  .row .key { position:relative; margin:0; width:auto; min-width:84px; height:48px; border-radius:8px; padding:0 8px; }
+  .bar { position:absolute; left:6px; right:6px; bottom:5px; height:4px; background:#444; border-radius:2px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--ok); width:0; }
+  h2 { font-size:12.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:18px 0 6px; }
+  h2:first-child { margin-top:0; }
+  .grid3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .flex { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .note { color:var(--dim); font-size:12.5px; }
+  .warn { color:var(--warn); font-size:12.5px; }
+  label.f { display:flex; gap:8px; align-items:center; margin:6px 0; }
+  label.f > span:first-child { min-width:150px; color:var(--dim); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { border:none; border-radius:0; border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:none; }
+  .seg button.on { background:var(--acc); color:#fff; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { border-bottom:1px solid var(--line); padding:5px 6px; text-align:left; font-size:13px; }
+  pre#log { background:#111215; border:1px solid var(--line); border-radius:8px; padding:10px; height:150px; overflow:auto; font-size:11.5px; color:var(--dim); white-space:pre-wrap; margin:0; }
+  .steps .step { display:flex; gap:6px; align-items:center; padding:5px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .steps .step > b { min-width:22px; color:var(--dim); }
+  .tabs2 { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .tabs2 button.on { border-color:var(--acc); color:var(--acc); }
+  #busy { position:fixed; inset:0; background:#0008; display:none; align-items:center; justify-content:center; z-index:50; font-size:16px; }
+  #busy.on { display:flex; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kassai X · Offline Configurator</h1>
+  <button id="bConnect" class="primary">Connect</button>
+  <button id="bBackup" disabled title="Read every setting from the controller and save as a JSON file">Backup all…</button>
+  <button id="bRestore" disabled title="Write a full backup JSON back to the controller">Restore all…</button>
+  <input id="fRestore" type="file" accept=".json" hidden>
+  <span id="status">Not connected</span>
+</header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<div id="busy"><div class="card" id="busyText">Working…</div></div>
+<div style="padding:0 20px 20px"><h2>Log</h2><pre id="log"></pre></div>
+
+<script>
+"use strict";
+/* =====================================================================================
+   Protocol notes (reverse engineered from the official web configurator, product 0x3783:0x0061)
+   Every command is a 64-byte output report (report id 0) on the vendor interface (usage page 0xFF00):
+     [0x55, n, 0x55+n, cmd, payload...]      cmd | 0x80 = read variant
+   Writes are acknowledged by an input report 55 00 55 F2. Settings that need persisting are followed by
+   the "commit" frame 55 01 56 13 F2.
+   ===================================================================================== */
+const VID = 0x3783;
+const CFG_PAGES = [0xFF00, 0x8C];   // config interface: 0xFF00 seen in keyboard mode; the official tool also accepts 0x8C
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const hex = a => Array.from(a.slice(0, 40), b => (b & 255).toString(16).padStart(2, "0")).join(" ");
+const log = m => { const l = $("log"); l.textContent += m + "\n"; if (l.textContent.length > 60000) l.textContent = l.textContent.slice(-40000); l.scrollTop = 1e9; };
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "class") e.className = v;
+    else if (k === "style") e.style.cssText = v;
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) { if (k in e && k !== "list") e[k] = v; else e.setAttribute(k, v); }
+  }
+  for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+function opts(list, cur) { return list.map(([v, t]) => h("option", { value: v, selected: String(v) === String(cur) }, t)); }
+async function busy(text, fn) {
+  $("busyText").textContent = text; $("busy").classList.add("on");
+  try { return await fn(); } catch (e) { log("✖ " + e.message); alert(e.message); } finally { $("busy").classList.remove("on"); }
+}
+
+/* ------------------------------ HID transport ------------------------------ */
+const HID = {
+  dev: null, chain: Promise.resolve(), listeners: new Set(), events: new Set(),
+  onReport(e) {
+    const d = new Uint8Array(e.data.buffer);
+    for (const fn of [...HID.listeners]) fn(d);
+    for (const fn of HID.events) fn(d);
+  },
+  // Send a frame; resolve with the first report accepted by `match` (or null if `optional` and nothing came).
+  req(frame, { match = null, timeout = 600, optional = false, noReply = false } = {}) {
+    const run = async () => {
+      if (!HID.dev) throw new Error("Not connected");
+      const buf = new Uint8Array(64); buf.set(frame.map(x => x & 255));
+      let off = () => {};
+      const p = noReply ? Promise.resolve(null) : new Promise((res, rej) => {
+        const t = setTimeout(() => { off(); optional ? res(null) : rej(new Error("No reply to " + hex(frame.slice(0, 6)))); }, timeout);
+        const fn = d => { if (!match || match(d)) { clearTimeout(t); off(); res(d); } };
+        HID.listeners.add(fn); off = () => HID.listeners.delete(fn);
+      });
+      await HID.dev.sendReport(0, buf);
+      const r = await p;
+      await sleep(noReply ? 12 : 4);
+      return r;
+    };
+    const r = HID.chain.then(run, run); HID.chain = r.catch(() => {}); return r;
+  },
+  read(frame) { const c = frame[3]; return HID.req(frame, { match: d => d[0] === 0x55 && (d[3] === c || d[3] === (c ^ 0x80)) }); },
+  write(frame) { return HID.req(frame, { match: d => d[0] === 0x55 && d[3] === 0xF2, timeout: 300, optional: true }); },
+  send(frame) { return HID.req(frame, { noReply: true }); },
+  commit() { return HID.req([85, 1, 86, 19, 242, 0, 0, 0], { match: d => d[2] === 0x55 && d[3] === 0xF2, timeout: 400, optional: true }); },
+};
+
+/* ------------------------------ Tables ------------------------------ */
+const POS = { 1:[150,70], 2:[225,145], 3:[150,220], 4:[75,145],
+  5:[340,60], 6:[340,122], 7:[402,95], 8:[466,95], 9:[530,100],
+  10:[340,186], 11:[402,160], 12:[466,160], 13:[530,165], 14:[346,255], 15:[406,230] };
+const FN_KEYS = [16, 17, 18, 19], PEDAL_KEYS = [21, 22, 23, 24];
+const ANALOG_KEYS = [5,6,7,8,9,10,11,12,13,14,15];           // keys with Hall-effect travel settings
+
+// HID keyboard usage names
+const HIDK = {};
+"ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").forEach((c, i) => HIDK[4 + i] = c);
+"1234567890".split("").forEach((c, i) => HIDK[30 + i] = c);
+Object.assign(HIDK, { 40:"Enter", 41:"Esc", 42:"Backspace", 43:"Tab", 44:"Space", 45:"-", 46:"=", 47:"[", 48:"]", 49:"\\", 50:"#(ISO)",
+  51:";", 52:"'", 53:"`", 54:",", 55:".", 56:"/", 57:"CapsLock", 70:"PrtSc", 71:"ScrLk", 72:"Pause", 73:"Insert", 74:"Home", 75:"PgUp",
+  76:"Delete", 77:"End", 78:"PgDn", 79:"→", 80:"←", 81:"↓", 82:"↑", 83:"NumLock", 84:"Num /", 85:"Num *", 86:"Num -", 87:"Num +",
+  88:"Num Enter", 89:"Num 1", 90:"Num 2", 91:"Num 3", 92:"Num 4", 93:"Num 5", 94:"Num 6", 95:"Num 7", 96:"Num 8", 97:"Num 9", 98:"Num 0",
+  99:"Num .", 100:"\\(ISO)", 101:"Menu", 135:"Ro", 136:"Kana", 137:"Yen", 138:"Henkan", 139:"Muhenkan", 144:"Han/Yeong", 145:"Hanja",
+  224:"L-Ctrl", 225:"L-Shift", 226:"L-Alt", 227:"L-Win", 228:"R-Ctrl", 229:"R-Shift", 230:"R-Alt", 231:"R-Win" });
+for (let i = 0; i < 12; i++) HIDK[58 + i] = "F" + (i + 1);
+const HIDK_LIST = Object.keys(HIDK).map(Number).sort((a, b) => a - b).map(c => [c, `${HIDK[c]}`]);
+const CONSUMER = { 1:"Volume +", 2:"Volume −", 3:"Mute", 4:"Mail", 6:"Play/Pause", 7:"Next track", 8:"Prev track", 9:"My Computer", 10:"Calculator", 11:"Media player", 13:"Brightness +", 14:"Brightness −" };
+const MOUSEB = { 1:"Mouse Left", 2:"Mouse Right", 4:"Mouse Middle" };
+const MOVES = { up:"Mouse ↑", down:"Mouse ↓", left:"Mouse ←", right:"Mouse →" };
+const MODS = [[1,"Ctrl"],[2,"Shift"],[4,"Alt"],[8,"Win"],[16,"R-Ctrl"],[32,"R-Shift"],[64,"R-Alt"],[128,"R-Win"]];
+
+/* ------------------------------ Device state ------------------------------ */
+const S = { info: null, pedal: 0, layer: 1, travelTypes: {}, globalType: 2 };
+
+/* =========================== Controller (gamepad) map =========================== */
+const GP_FUNC = { 5:"Back", 6:"X", 7:"Y", 8:"RB", 9:"LB", 10:"A", 11:"B", 12:"RT", 13:"LT", 14:"LS", 15:"RS", 16:"Start", 17:"Guide", 18:"Unused", 19:"Update" };
+const DIRS = ["Up", "Right", "Down", "Left"];
+const GP_PICK = [...DIRS, "A","B","X","Y","LB","RB","LT","RT","LS","RS","Back","Start","Guide","Unused"];
+const GP_DEFAULT = Object.fromEntries(Array.from({ length: 24 }, (_, i) => [i + 1, i + 1]));
+const gpName = c => c >= 1 && c <= 4 ? DIRS[c - 1] : c >= 21 && c <= 24 ? DIRS[c - 21] : GP_FUNC[c] ?? (c === 20 ? "—" : `?${c}`);
+const gpCode = (name, key) => { const d = DIRS.indexOf(name); if (d >= 0) return key <= 4 ? d + 1 : d + 21; return +Object.keys(GP_FUNC).find(k => GP_FUNC[k] === name); };
+// Display-only label sets; the firmware codes are the same for both.
+const PS_LABEL = { A:"✕ Cross", B:"○ Circle", X:"□ Square", Y:"△ Triangle", LB:"L1", RB:"R1", LT:"L2", RT:"R2", LS:"L3", RS:"R3",
+  Back:"Share", Start:"Options", Guide:"PS" };
+const pref = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+let gpStyle = pref.get("kassai.gpStyle") || "xbox";
+const gpLabel = name => gpStyle === "ps" ? (PS_LABEL[name] ?? name) : name;
+const GP = {
+  async read() { const r = await HID.read([85, 14, 99, 41 + 128, 0, 0]); const m = {}; for (let k = 1; k <= 24; k++) m[k] = r[k + 3]; return m; },
+  async write(m) { const f = [85, 24, 109, 41]; for (let k = 1; k <= 24; k++) f.push(m[k]); await HID.write(f); },
+};
+
+/* =========================== SOCD =========================== */
+const SOCD = {
+  async read() {
+    const v = (await HID.read([85, 1, 86, 148, 1, 0, 0]))[5], hz = (await HID.read([85, 1, 86, 148, 2, 0, 0]))[5], on = (await HID.read([85, 1, 86, 148, 3, 0, 0]))[5];
+    return { vertical: v, horizontal: hz, enabled: on !== 0 };
+  },
+  async write(s) {
+    if (!s.enabled) { await HID.write([85, 2, 87, 20, 3, 0, 0, 0]); return; }
+    await HID.write([85, 2, 87, 20, 2, s.horizontal || 1, 0, 0]);
+    await HID.write([85, 2, 87, 20, 1, s.vertical || 1, 0, 0]);
+  },
+};
+
+/* =========================== Travel / actuation =========================== */
+// Per-key: mode 1 fixed point, 2 separate press/release, 3 rapid trigger, 4 speed-triggered RT.
+// Positions are bytes in 0.1 mm (1..10/15/20 depending on switch travel type 1/2/3 = 1.0/1.5/2.0 mm).
+const TRAVEL = {
+  maxByType: { 1: 10, 2: 15, 3: 20 },
+  async readTypes() { const r = await HID.read([85, 3, 88, 211, 0, 0, 0, 0]); const t = {}; ANALOG_KEYS.forEach(k => t[k] = r[4 + k]); return { types: t, global: r[9] }; },
+  async writeTypes(t) { await HID.write([85, 16, 101, 83, 2, 0, 0, 0, 0, ...ANALOG_KEYS.map(k => t[k] || 2)]); },
+  async readKey(k) { const r = await HID.read([85, 2, 87, 209, k, 0, 0]); return { mode: r[5], press: r[6], release: r[7], speed: r[8], rt: r[9] }; },
+  encode(s) {
+    switch (+s.mode) {
+      case 1: return [1, s.press, s.press, 0, 0];
+      case 2: return [2, s.press, s.release, 0, 0];
+      case 3: return [3, s.press, s.press, s.rt, s.rt];
+      case 4: return [4, 0, s.release, s.speed, 0];
+    }
+    throw new Error("bad mode");
+  },
+  async writeKey(k, s) { await HID.send([85, 6, 91, 81, k, ...TRAVEL.encode(s)]); },
+  async readSpeed() { return (await HID.read([85, 3, 88, 150, 1, 0, 0, 0]))[5]; },
+  async writeSpeed(v) { await HID.write([85, 3, 88, 22, 1, v, 0, 0]); },
+  async factoryReset() { await HID.write([85, 2, 87, 17, 5, 0, 0, 0]); await HID.commit(); },
+};
+
+/* =========================== Keyboard mode =========================== */
+// Action model: {t:"none"|"key"|"combo"|"consumer"|"mouse"|"move"|"macro"|"dk"|"fn"|"raw", ...}
+const KB = {
+  async getLayer() { return (await HID.read([85, 3, 88, 146, 3, 0, 0, 0]))[5]; },
+  async setLayer(l) { await HID.write([85, 3, 88, 18, 3, l, 0, 0]); await sleep(30); },
+  decode(C) {
+    const c = C[3];
+    if (c === 32) return C[5] === 1 ? (C[6] ? { t: "key", code: C[6] } : { t: "none" }) : C[5] === 3 ? { t: "fn" } : { t: "raw", bytes: [...C.slice(3, 8)] };
+    if (c === 34) return { t: "consumer", code: C[5] };
+    if (c === 36) return { t: "macro", n: C[6] };
+    if (c === 37) {
+      if (C[5]) return { t: "mouse", code: C[5] };
+      if (C[6]) return { t: "move", dir: C[6] > 128 ? "left" : "right" };
+      if (C[7]) return { t: "move", dir: C[7] > 128 ? "up" : "down" };
+      return { t: "none" };
+    }
+    if (c === 35) return { t: "combo", mods: C[5], code: C[6] };
+    if (c === 39) return { t: "dk", n: C[5] };
+    return { t: "raw", bytes: [...C.slice(3, 9)] };
+  },
+  // The reply carries the key's action command (32..39) in byte 3, not the read command.
+  async readKey(k) { return KB.decode(await HID.req([85, 1, 86, 160, k, 0, 0, 0], { match: d => d[0] === 0x55 && d[4] === k && ((d[3] >= 32 && d[3] <= 39) || d[3] === 160) })); },
+  async writeKey(k, a) {
+    switch (a.t) {
+      case "none": await HID.write([85, 2, 87, 32, k, 1, 0, 0, 0]); break;
+      case "key": await HID.write([85, 2, 87, 32, k, 1, a.code, 0, 0]); break;
+      case "consumer": await HID.write([85, 2, 87, 34, k, a.code, 0, 0]); break;
+      case "mouse": await HID.write([85, 2, 87, 37, k, a.code, 0, 0]); break;
+      case "move": {
+        const m = { up: [0, 0, 235], down: [0, 0, 20], left: [0, 235, 0], right: [0, 20, 0] }[a.dir];
+        await HID.write([85, 2, 87, 37, k, ...m]); break;
+      }
+      case "macro": await HID.write([85, 2, 87, 36, k, 3, a.n, 0, 0]); break;
+      case "dk": await HID.write([85, 2, 87, 39, k, a.n, 0, 0]); break;
+      case "combo": await HID.write([85, 4, 89, 35, k, a.mods, a.code]); break;
+      case "fn": // the official tool writes FN into both sub-modes (18,1,2 and 18,1,1)
+        await HID.write([85, 2, 87, 32, k, 3, 0, 0, 0]);
+        await HID.write([85, 3, 88, 18, 1, 2, 0, 0]); await HID.write([85, 2, 87, 32, k, 3, 0, 0, 0]); await HID.commit();
+        await HID.write([85, 3, 88, 18, 1, 1, 0, 0]);
+        break;
+      case "raw": log("skipping unknown action on key " + k); return;
+    }
+    await HID.commit();
+  },
+  async readName(l) {
+    const r = await HID.read([85, 24, 109, 168, l, 0, 0]); let s = "";
+    for (let i = 0; i < 10; i++) { const c = r[i * 2 + 5] << 8 | r[i * 2 + 6]; if (c) s += String.fromCharCode(c); }
+    return s;
+  },
+  async writeName(l, name) {
+    const b = []; for (const ch of name.slice(0, 10)) { const c = ch.charCodeAt(0); b.push(c >> 8 & 255, c & 255); }
+    while (b.length < 20) b.push(0);
+    await HID.write([85, 24, 109, 40, l, ...b]); await HID.commit();
+  },
+  async factoryReset() { await HID.write([85, 2, 87, 17, 4, 0, 0, 0]); await HID.commit(); },
+  async readDisable() { const r = await HID.read([85, 1, 86, 171]); const m = {}; for (let k = 1; k <= 24; k++) m[k] = r[k + 3]; return m; },
+  async writeDisable(m) { const b = []; for (let k = 1; k <= 24; k++) b.push(m[k]); await HID.write([85, 19, 104, 43, ...b]); },
+};
+function actName(a) {
+  if (!a) return "…";
+  switch (a.t) {
+    case "none": return "—";
+    case "key": return HIDK[a.code] ?? `key ${a.code}`;
+    case "combo": return MODS.filter(([m]) => a.mods & m).map(([, n]) => n).concat(HIDK[a.code] ?? a.code).join("+");
+    case "consumer": return CONSUMER[a.code] ?? `media ${a.code}`;
+    case "mouse": return MOUSEB[a.code] ?? `mouse ${a.code}`;
+    case "move": return MOVES[a.dir];
+    case "macro": return "Macro M" + a.n;
+    case "dk": return "DK" + a.n;
+    case "fn": return "FN";
+    default: return "raw " + hex(a.bytes || []);
+  }
+}
+
+/* =========================== Dynamic keystroke (DK1..DK14) =========================== */
+const DK = {
+  encAct(a) {
+    switch (a?.t) {
+      case "key": return [32, 0, 1, a.code, 0, 0];
+      case "consumer": return [34, 0, a.code, 0, 0, 0];
+      case "mouse": return [37, 0, a.code, 0, 0, 0];
+      case "move": return { up: [37, 0, 1, 0, 235, 0], down: [37, 0, 1, 0, 20, 0], left: [37, 0, 1, 235, 0, 0], right: [37, 0, 1, 20, 0, 0] }[a.dir];
+      default: return [32, 0, 1, 0, 0, 0];
+    }
+  },
+  decAct(b) {
+    const [c, , p1, p2, p3] = b;
+    if (c === 32) return p2 ? { t: "key", code: p2 } : { t: "none" };
+    if (c === 34) return { t: "consumer", code: p1 };
+    // DK slots only support mouse buttons; the firmware leaves junk in the X/Y bytes, so ignore them
+    if (c === 37) return p1 ? { t: "mouse", code: p1 } : { t: "none" };
+    return { t: "none" };
+  },
+  async read(i) {
+    const r = await HID.read([85, 2, 87, 210, i, 0, 0]);
+    return [0, 1, 2, 3].map(s => ({ start: r[5 + s * 2], end: r[6 + s * 2], act: DK.decAct([...r.slice(13 + s * 6, 19 + s * 6)]) }));
+  },
+  async write(i, stages) {
+    const f = [85, 36, 121, 82, i];
+    stages.forEach(s => f.push(s.start, s.end));
+    stages.forEach(s => f.push(...DK.encAct(s.act)));
+    await HID.write(f); await HID.commit();
+  },
+};
+
+/* =========================== Macros (M1..M14) =========================== */
+// 4-byte records: [1 key|5 consumer|3 mouse, 1 down / 129 up, code, flag(0 normal, 3 tap, 5 text)],
+// [2, ms lo, ms hi, 0] delay, [6, min lo, max lo, maxhi<<4|minhi] random delay, [4, x, y, 0] mouse move. Max 508 bytes.
+const ASCII = {};
+"abcdefghijklmnopqrstuvwxyz".split("").forEach((c, i) => { ASCII[c] = [4 + i, 0]; ASCII[c.toUpperCase()] = [4 + i, 1]; });
+"1234567890".split("").forEach((c, i) => ASCII[c] = [30 + i, 0]);
+"!@#$%^&*()".split("").forEach((c, i) => ASCII[c] = [30 + i, 1]);
+Object.assign(ASCII, { " ":[44,0], "\n":[40,0], "\t":[43,0], "-":[45,0], "_":[45,1], "=":[46,0], "+":[46,1], "[":[47,0], "{":[47,1], "]":[48,0], "}":[48,1],
+  "\\":[49,0], "|":[49,1], ";":[51,0], ":":[51,1], "'":[52,0], "\"":[52,1], "`":[53,0], "~":[53,1], ",":[54,0], "<":[54,1], ".":[55,0], ">":[55,1], "/":[56,0], "?":[56,1] });
+const REV_ASCII = {}; for (const [ch, [c, s]] of Object.entries(ASCII)) REV_ASCII[c + "," + s] ??= ch;
+const KIND_CODE = { key: 1, consumer: 5, mouse: 3 }, CODE_KIND = { 1: "key", 5: "consumer", 3: "mouse" };
+const MACRO = {
+  MAX: 508,   // the official tool allows 512 but the firmware keeps only 508 (verified)
+  encode(steps) {
+    const v = [];
+    for (const s of steps) {
+      const F = KIND_CODE[s.kind];
+      switch (s.op) {
+        case "down": v.push(F, 1, s.code, 0); break;
+        case "up": v.push(F, 129, s.code, 0); break;
+        case "tap": v.push(F, 1, s.code, 3, F, 129, s.code, 3); break;
+        case "delay": { const ms = clamp(s.ms, 1, 999); v.push(2, ms & 255, ms >> 8, 0); break; }
+        case "rdelay": { const a = clamp(s.min, 1, 999), b = clamp(s.max, 1, 999); v.push(6, a & 255, b & 255, (b >> 8) << 4 | (a >> 8)); break; }
+        case "move": v.push(...{ up: [4, 0, 235, 0], down: [4, 0, 20, 0], left: [4, 235, 0, 0], right: [4, 20, 0, 0] }[s.dir]); break;
+        case "text": for (const ch of s.text) { const m = ASCII[ch]; if (!m) continue;
+          if (m[1]) v.push(1, 1, 225, 5, 1, 1, m[0], 5, 1, 129, m[0], 5, 1, 129, 225, 5); else v.push(1, 1, m[0], 5, 1, 129, m[0], 5); } break;
+      }
+    }
+    return v;
+  },
+  decode(bytes) {
+    const steps = []; let shift = 0;
+    for (let i = 0; i + 3 < bytes.length; i += 4) {
+      const [a, b, c, d] = bytes.slice(i, i + 4);
+      if (a === 255 || a === 0) break;
+      if (a === 2) steps.push({ op: "delay", ms: c << 8 | b });
+      else if (a === 6) steps.push({ op: "rdelay", min: (d & 15) << 8 | b, max: (d >> 4) << 8 | c });
+      else if (a === 4) steps.push({ op: "move", dir: b ? (b > 128 ? "left" : "right") : (c > 128 ? "up" : "down") });
+      else if (CODE_KIND[a]) {
+        const kind = CODE_KIND[a];
+        if (d === 5 && a === 1) { // text
+          if (c === 225) { shift = b === 1 ? 1 : 0; continue; }
+          if (b !== 1) continue;
+          const ch = REV_ASCII[c + "," + shift] ?? "?"; const last = steps[steps.length - 1];
+          if (last?.op === "text") last.text += ch; else steps.push({ op: "text", text: ch });
+        } else if (d === 3) { if (b === 1) steps.push({ op: "tap", kind, code: c }); }
+        else steps.push({ op: b === 1 ? "down" : "up", kind, code: c });
+      }
+    }
+    return steps;
+  },
+  async readRaw(n) {
+    const v = [];
+    for (let q = 1; q <= 10; q++) { const r = await HID.read([85, 2, 87, 192, n, q, 0, 0]); v.push(...r.slice(6, 62)); }
+    return v;
+  },
+  async writeRaw(n, bytes) {
+    const V = bytes.length ? [...bytes] : [255, 255, 255, 255];
+    if (V.length > MACRO.MAX) throw new Error(`Macro M${n} is ${V.length} bytes, the limit is ${MACRO.MAX}`);
+    const chunks = []; for (let i = 0; i < V.length; i += 56) chunks.push(V.slice(i, i + 56));
+    for (let x = 0; x < chunks.length; x++) await HID.write([85, 88, 173, 64, n, x + 1, ...chunks[x]]);
+    if (V.length <= 504) await HID.write([85, 10, 95, 64, n, 10]);
+    else await HID.write([85, 88, 173, 64, n, 10, ...chunks[9]]);
+  },
+  trimRaw(raw) { const out = []; for (let i = 0; i + 3 < raw.length; i += 4) { if (raw[i] === 255 || raw[i] === 0) break; out.push(...raw.slice(i, i + 4)); } return out; },
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, Math.round(+v || 0)));
+
+/* =========================== UI helpers =========================== */
+function keyEl(k, label, { abs = true, cls = "", onclick, sub } = {}) {
+  const e = h("div", { class: "key " + (k <= 4 ? "dir " : "") + cls, onclick }, h("b", {}, label), h("small", {}, sub ?? `key ${k}`));
+  if (abs && POS[k]) { e.style.left = POS[k][0] + "px"; e.style.top = POS[k][1] + "px"; }
+  e.dataset.key = k; return e;
+}
+function boardWith(keys, makeEl) { const b = h("div", { class: "board" }); keys.forEach(k => b.append(makeEl(k, true))); return b; }
+function actionEditor(cur, onPick, { allowFn = true, allowMacro = true, allowCombo = true, allowMove = true } = {}) {
+  const a = { ...(cur || { t: "none" }) };
+  const wrap = h("div", {});
+  const types = [["none", "None"], ["key", "Keyboard key"], allowCombo && ["combo", "Key combo (modifiers + key)"], ["consumer", "Media / consumer"], ["mouse", "Mouse button"], allowMove && ["move", "Mouse move"],
+    allowMacro && ["macro", "Macro M1–M14"], allowMacro && ["dk", "Dynamic keystroke DK1–DK14"], allowFn && ["fn", "FN (layer key)"]].filter(Boolean);
+  const draw = () => {
+    wrap.innerHTML = "";
+    const sel = h("select", { onchange: e => { a.t = e.target.value; Object.assign(a, { code: a.t === "consumer" ? 1 : a.t === "mouse" ? 1 : 4, mods: 1, n: 1, dir: "up" }); draw(); } }, opts(types, a.t));
+    wrap.append(h("label", { class: "f" }, h("span", {}, "Action type"), sel));
+    if (a.t === "key" || a.t === "combo") {
+      if (a.t === "combo") wrap.append(h("label", { class: "f" }, h("span", {}, "Modifiers"), h("span", { class: "flex" }, MODS.map(([m, n]) =>
+        h("label", {}, h("input", { type: "checkbox", checked: !!(a.mods & m), onchange: e => { a.mods = e.target.checked ? a.mods | m : a.mods & ~m; } }), " " + n)))));
+      wrap.append(h("label", { class: "f" }, h("span", {}, "Key"), h("select", { onchange: e => a.code = +e.target.value }, opts(HIDK_LIST, a.code))));
+    }
+    if (a.t === "consumer") wrap.append(h("label", { class: "f" }, h("span", {}, "Media key"), h("select", { onchange: e => a.code = +e.target.value }, opts(Object.entries(CONSUMER), a.code))));
+    if (a.t === "mouse") wrap.append(h("label", { class: "f" }, h("span", {}, "Button"), h("select", { onchange: e => a.code = +e.target.value }, opts(Object.entries(MOUSEB), a.code))));
+    if (a.t === "move") wrap.append(h("label", { class: "f" }, h("span", {}, "Direction"), h("select", { onchange: e => a.dir = e.target.value }, opts(Object.entries(MOVES), a.dir))));
+    if (a.t === "macro" || a.t === "dk") wrap.append(h("label", { class: "f" }, h("span", {}, a.t === "macro" ? "Macro" : "DK slot"),
+      h("select", { onchange: e => a.n = +e.target.value }, opts(Array.from({ length: 14 }, (_, i) => [i + 1, (a.t === "macro" ? "M" : "DK") + (i + 1)]), a.n))));
+    wrap.append(h("div", { class: "flex", style: "margin-top:8px" }, h("button", { class: "primary", onclick: () => onPick({ ...a }) }, "Apply")));
+  };
+  draw(); return wrap;
+}
+function download(name, obj) {
+  const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], { type: "application/json" })), download: name });
+  document.body.append(a); a.click(); a.remove();
+}
+function pickFile() {
+  return new Promise(res => { const i = h("input", { type: "file", accept: ".json", onchange: async () => res(i.files[0] ? JSON.parse(await i.files[0].text()) : null) }); i.click(); });
+}
+
+/* =========================== Pages =========================== */
+const pages = {};
+function page(id, title, build) { pages[id] = { title, build, el: h("div", { class: "page", id: "pg-" + id }) }; }
+let current = "info";
+function show(id) {
+  const prev = pages[current];
+  if (prev?.leave) { const l = prev.leave; prev.leave = null; l().catch(e => log("leave: " + e.message)); }
+  current = id;
+  for (const [k, p] of Object.entries(pages)) { p.el.classList.toggle("on", k === id); p.btn.classList.toggle("on", k === id); }
+  Promise.resolve(pages[id].build(pages[id].el, pages[id])).catch(e => { log("✖ " + e.message); pages[id].el.prepend(h("p", { class: "warn" }, "Error: " + e.message)); });
+}
+
+/* ---------- Device info ---------- */
+page("info", "Device", async (el) => {
+  el.innerHTML = "";
+  const c = h("div", { class: "card" }, h("h2", {}, "Device"));
+  el.append(c);
+  if (!HID.dev) { c.append(h("p", {}, "Click Connect and select the Kassai. Works fully offline in Chrome or Edge (WebHID).")); return; }
+  const i = S.info;
+  c.append(h("table", {}, h("tbody", {},
+    h("tr", {}, h("td", {}, "Product"), h("td", {}, HID.dev.productName + ` (pid 0x${HID.dev.productId.toString(16)})`)),
+    h("tr", {}, h("td", {}, "Hardware id"), h("td", {}, i ? hex(i.hw) : "?")),
+    h("tr", {}, h("td", {}, "Firmware"), h("td", {}, i?.fw ?? "?")),
+    h("tr", {}, h("td", {}, "Pedal attachment"), h("td", {}, S.pedal ? "connected" : "not detected")),
+    h("tr", {}, h("td", {}, "Active keyboard layer"), h("td", {}, "M" + S.layer)))));
+  el.append(h("div", { class: "card" }, h("h2", {}, "Backups"),
+    h("p", { class: "note" }, "“Backup all” reads every setting (controller map, SOCD, actuation, keyboard layers M1–M5, macros, dynamic keystrokes) into one JSON file. “Restore all” writes such a file back. Do a backup before experimenting."),
+    h("p", { class: "note" }, "Firmware updates are not handled here (they need Varmilo's separate flasher)."),
+  ));
+  el.append(h("div", { class: "card" }, h("h2", {}, "Factory reset"),
+    h("p", { class: "note" }, "Returns the whole controller to its out-of-the-box state: controller map, SOCD, actuation & Rapid Trigger, keyboard input speed, keyboard layers M1–M5 (and their names), macros, dynamic keystrokes and key-disable. Uses the firmware's own reset command (same as “Return to factory settings” on the official site)."),
+    h("div", { class: "flex" },
+      h("button", { class: "primary", onclick: () => factoryResetAll(true) }, "Back up, then factory reset…"),
+      h("button", { onclick: () => factoryResetAll(false) }, "Factory reset without backup…"))));
+});
+async function factoryResetAll(withBackup) {
+  if (!confirm("Reset ALL controller settings to factory defaults? " + (withBackup ? "A full backup file will be saved first." : "No backup will be made, so this cannot be undone."))) return;
+  await busy(withBackup ? "Backing up, then resetting…" : "Resetting…", async () => {
+    if (withBackup) { const b = await backupAll(); download(`kassai-backup-before-factory-reset-${b.date.slice(0, 10)}.json`, b); log("✔ backup saved"); }
+    const r = await HID.req([85, 2, 87, 17, 2, 0, 0, 0], { match: d => d[0] === 0x55 && d[3] === 0xF2, timeout: 3000, optional: true });
+    if (!r) log("no acknowledgement from the reset command — check the settings");
+    await sleep(1500);
+    await refreshInfo();
+    log("✔ factory reset done");
+  });
+  show(current);
+}
+
+/* ---------- Controller map ---------- */
+page("gp", "Controller map", async (el, P) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  let map = await GP.read(), dev = { ...map }, sel = null;
+  const left = h("div", {}), side = h("div", { class: "card" });
+  el.append(h("div", { class: "cols" }, left, side));
+  const draw = () => {
+    left.innerHTML = "";
+    const mk = (k, abs) => keyEl(k, gpLabel(gpName(map[k])), { abs, cls: (dev[k] !== map[k] ? "changed " : "") + (sel === k ? "sel" : ""), onclick: () => { sel = k; draw(); } });
+    left.append(h("h2", {}, "Controller mode — click a button, then pick its function"), boardWith(Object.keys(POS).map(Number), mk),
+      h("h2", {}, "Top-left function buttons"), h("div", { class: "row" }, FN_KEYS.map(k => mk(k, false))),
+      h("h2", {}, "Pedal attachment"), h("div", { class: "row" }, PEDAL_KEYS.map(k => mk(k, false))));
+    side.innerHTML = "";
+    side.append(h("div", { class: "flex" },
+      h("button", { class: "primary", onclick: () => busy("Writing…", async () => { await GP.write(map); dev = await GP.read(); log(JSON.stringify(dev) === JSON.stringify(map) ? "✔ controller map written & verified" : "✖ readback differs"); map = { ...dev }; draw(); }) }, "Write to device"),
+      h("button", { onclick: async () => { map = await GP.read(); dev = { ...map }; draw(); } }, "Re-read"),
+      h("button", { onclick: () => { if (confirm("Load the factory map? (press Write to apply)")) { map = { ...GP_DEFAULT }; draw(); } } }, "Factory map"),
+      h("button", { onclick: () => download("kassai-controller-map.json", map) }, "Export"),
+      h("button", { onclick: async () => { const j = await pickFile(); if (j) { for (let k = 1; k <= 24; k++) map[k] = +j[k]; draw(); } } }, "Import")));
+    side.append(h("h2", {}, "Button labels"), h("div", { class: "seg" }, [["xbox", "Xbox"], ["ps", "PlayStation"]].map(([v, t]) =>
+      h("button", { class: gpStyle === v ? "on" : "", onclick: () => { gpStyle = v; pref.set("kassai.gpStyle", v); draw(); } }, t))));
+    side.append(h("h2", {}, sel ? `Key ${sel}: ${gpLabel(gpName(map[sel]))}` : "Select a button"));
+    if (sel) side.append(h("div", { class: "grid3" }, GP_PICK.map(n => h("button", { class: gpName(map[sel]) === n ? "on" : "", style: gpName(map[sel]) === n ? "border-color:var(--acc);color:var(--acc)" : "", onclick: () => { map[sel] = gpCode(n, sel); draw(); } }, gpLabel(n)))));
+    side.append(h("p", { class: "note" }, "Duplicates are allowed (e.g. two buttons sending Up). The official site blocks this in its UI only. Keys 1–4 are the direction buttons; orange outline = unsaved change."));
+  };
+  draw();
+});
+
+/* ---------- SOCD ---------- */
+page("socd", "SOCD", async (el) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  const s = await SOCD.read();
+  const card = h("div", { class: "card", style: "max-width:720px" });
+  el.append(card);
+  const axis = (label, key, opts5) => h("label", { class: "f" }, h("span", {}, label), h("div", { class: "seg" }, opts5.map(([v, t]) =>
+    h("button", { class: s[key] === v ? "on" : "", disabled: !s.enabled, onclick: async () => { s[key] = v; await SOCD.write(s); log(`SOCD ${key} = ${t}`); draw(); } }, t))));
+  const draw = () => {
+    card.innerHTML = "";
+    card.append(h("h2", {}, "SOCD cleaning (simultaneous opposite directions)"),
+      h("label", { class: "f" }, h("span", {}, "SOCD cleaner"), h("div", { class: "seg" },
+        h("button", { class: s.enabled ? "on" : "", onclick: async () => { s.enabled = true; s.horizontal = s.horizontal || 1; s.vertical = s.vertical || 1; await SOCD.write(s); draw(); } }, "On"),
+        h("button", { class: !s.enabled ? "on" : "", onclick: async () => { s.enabled = false; await SOCD.write(s); draw(); } }, "Off (raw)"))),
+      axis("Left + Right", "horizontal", [[1, "Neutral"], [2, "Left wins"], [3, "Right wins"], [4, "First input wins"], [5, "Last input wins"]]),
+      axis("Up + Down", "vertical", [[1, "Neutral"], [2, "Up wins"], [3, "Down wins"], [4, "First input wins"], [5, "Last input wins"]]),
+      h("p", { class: "note" }, "Applies in both controller and keyboard mode. Tournament rulesets usually require Left+Right = Neutral and Up+Down = Up wins or Neutral. “Off” sends both opposite directions raw."),
+      h("p", { class: "note" }, "Changes are sent immediately."));
+  };
+  draw();
+});
+
+/* ---------- Actuation / travel ---------- */
+page("travel", "Actuation", async (el, P) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  const { types } = await TRAVEL.readTypes();
+  const st = {}; for (const k of ANALOG_KEYS) st[k] = await TRAVEL.readKey(k);
+  let speed = await TRAVEL.readSpeed();
+  let sel = new Set(), live = false, depth = {};
+  const left = h("div", {}), side = h("div", {});
+  el.append(h("div", { class: "cols" }, left, side));
+  const fmt = b => (b / 10).toFixed(1);
+  const summary = s => s.mode === 1 ? `M1 ${fmt(s.press)}` : s.mode === 2 ? `M2 ${fmt(s.press)}/${fmt(s.release)}` : s.mode === 3 ? `RT ${fmt(s.press)} ±${fmt(s.rt)}` : s.mode === 4 ? `M4 ${fmt(s.release)}` : "?";
+  const draw = () => {
+    left.innerHTML = "";
+    const mk = k => {
+      const ok = ANALOG_KEYS.includes(k);
+      const e = keyEl(k, ok ? summary(st[k]) : "digital", { cls: (ok ? "" : "na ") + (sel.has(k) ? "sel" : ""), sub: ok ? `key ${k} · ${{ 1: "1.0", 2: "1.5", 3: "2.0" }[types[k]] ?? "?"}mm` : `key ${k}`,
+        onclick: () => { if (!ok) return; sel.has(k) ? sel.delete(k) : sel.add(k); draw(); } });
+      if (live && ok) { const bar = h("div", { class: "bar" }, h("i", { style: `width:${Math.min(100, (depth[k] || 0) / 1.5)}%` })); e.append(bar); }
+      return e;
+    };
+    left.append(h("h2", {}, "Click buttons to select them (multi-select), then edit on the right"), boardWith(Object.keys(POS).map(Number), mk),
+      h("div", { class: "flex", style: "margin-top:10px" },
+        h("button", { onclick: () => { sel = new Set(ANALOG_KEYS); draw(); } }, "Select all"),
+        h("button", { onclick: () => { sel.clear(); draw(); } }, "Clear selection"),
+        h("label", {}, h("input", { type: "checkbox", checked: live, onchange: async e => { live = e.target.checked; await HID.write([85, 3, 88, 18, 4, live ? 1 : 0, 0, 0]); draw(); } }), " Live travel view")),
+      h("p", { class: "note" }, "Keys 1–4 (directions) are digital and have no travel settings. Live travel view must be turned off afterwards, or keys stop working until replug (the page does it when you leave this tab)."));
+    side.innerHTML = "";
+    const first = [...sel][0];
+    const ed = first ? { ...st[first] } : null;
+    const maxB = first ? Math.min(...[...sel].map(k => TRAVEL.maxByType[types[k]] || 15)) : 15;
+    const rtMax = first && [...sel].some(k => types[k] === 1) ? 5 : 8;
+    const card = h("div", { class: "card" });
+    side.append(card);
+    if (!ed) card.append(h("p", { class: "note" }, "No button selected."));
+    else {
+      ed.press ||= 3; ed.release ||= 3; ed.rt ||= 2; ed.speed ||= 3;
+      const num = (label, key, min, max, unit = "mm") => {
+        const out = h("span", {}, unit === "mm" ? fmt(ed[key]) + " mm" : ed[key]);
+        return h("label", { class: "f" }, h("span", {}, label), h("input", { type: "range", min, max, value: Math.min(max, Math.max(min, ed[key])), oninput: e => { ed[key] = +e.target.value; out.textContent = unit === "mm" ? fmt(ed[key]) + " mm" : ed[key]; } }), out);
+      };
+      const body = h("div", {});
+      const drawBody = () => {
+        body.innerHTML = "";
+        if (ed.mode === 1) body.append(num("Actuation point (press & release)", "press", 1, maxB));
+        if (ed.mode === 2) body.append(num("Press actuates at", "press", 1, maxB), num("Release resets at", "release", 1, maxB));
+        if (ed.mode === 3) body.append(num("Initial actuation at", "press", 1, maxB), num("Rapid-trigger sensitivity", "rt", 2, rtMax));
+        if (ed.mode === 4) body.append(num("Release resets at", "release", 1, maxB), num("Re-trigger sensitivity", "speed", 2, 8));
+      };
+      card.append(h("h2", {}, `Editing ${sel.size} button(s): ${[...sel].join(", ")}`),
+        h("label", { class: "f" }, h("span", {}, "Mode"), h("select", { onchange: e => { ed.mode = +e.target.value; drawBody(); } },
+          opts([[1, "Mode 1 — fixed actuation point"], [2, "Mode 2 — separate press/release points"], [3, "Mode 3 — Rapid Trigger"], [4, "Mode 4 — speed RT"]], ed.mode))),
+        body,
+        h("div", { class: "flex", style: "margin-top:10px" }, h("button", { class: "primary", onclick: () => busy("Saving actuation…", async () => {
+          for (const k of sel) { await TRAVEL.writeKey(k, ed); }
+          await HID.commit();
+          for (const k of sel) st[k] = await TRAVEL.readKey(k);
+          log(`✔ actuation saved for keys ${[...sel].join(",")}`); draw();
+        }) }, "Save to selected")));
+      drawBody();
+    }
+    side.append(h("div", { class: "card" }, h("h2", {}, "Installed switch travel (per selected button)"),
+      h("p", { class: "note" }, "Set this if you swapped buttons for a different travel; changing it resets those buttons to RT 0.3 mm / 0.2 mm."),
+      h("div", { class: "seg" }, [[1, "1.0 mm"], [2, "1.5 mm"], [3, "2.0 mm"]].map(([v, t]) => h("button", { disabled: !sel.size, onclick: () => busy("Updating travel type…", async () => {
+        const nt = { ...types }; sel.forEach(k => nt[k] = v);
+        await TRAVEL.writeTypes(nt);
+        for (const k of sel) await HID.send([85, 6, 91, 81, k, 3, 3, 3, 2, 2]);
+        await HID.commit();
+        Object.assign(types, (await TRAVEL.readTypes()).types);
+        for (const k of sel) st[k] = await TRAVEL.readKey(k);
+        draw();
+      }) }, t)))));
+    side.append(h("div", { class: "card" }, h("h2", {}, "Keyboard input speed"),
+      h("div", { class: "seg" }, [1, 2, 3, 4, 5].map(v => h("button", { class: speed === v ? "on" : "", onclick: async () => { await TRAVEL.writeSpeed(v); speed = await TRAVEL.readSpeed(); draw(); } }, "S" + v))),
+      h("p", { class: "note" }, "S1 fastest → S5 most stable.")));
+    side.append(h("div", { class: "card" }, h("h2", {}, "Reset"),
+      h("button", { onclick: () => { if (confirm("Reset all actuation settings to factory defaults?")) busy("Resetting…", async () => { await TRAVEL.factoryReset(); show("travel"); }); } }, "Factory-reset actuation")));
+  };
+  const onEv = d => { if (live && d[0] === 0x55 && d[3] === 18 && ANALOG_KEYS.includes(d[5])) { depth[d[5]] = d[7]; const e = left.querySelector(`.key[data-key="${d[5]}"] .bar i`); if (e) e.style.width = Math.min(100, d[7] / 1.5) + "%"; } };
+  HID.events.add(onEv);
+  P.leave = async () => { HID.events.delete(onEv); if (live) { live = false; await HID.write([85, 3, 88, 18, 4, 0, 0, 0]); } };
+  draw();
+});
+
+/* ---------- Keyboard mode ---------- */
+page("kb", "Keyboard mode", async (el) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  const orig = await KB.getLayer();
+  let layer = orig, keys = {}, names = {}, sel = null;
+  for (let l = 1; l <= 5; l++) names[l] = await KB.readName(l);
+  const left = h("div", {}), side = h("div", {});
+  el.append(h("div", { class: "cols" }, left, side));
+  const load = async () => { await KB.setLayer(layer); for (let k = 1; k <= 24; k++) if (k !== 20) keys[k] = await KB.readKey(k); };
+  const draw = () => {
+    left.innerHTML = "";
+    const mk = (k, abs) => keyEl(k, actName(keys[k]), { abs, cls: sel === k ? "sel" : "", onclick: () => { sel = k; draw(); } });
+    left.append(h("div", { class: "tabs2" }, [1, 2, 3, 4, 5].map(l => h("button", { class: l === layer ? "on" : "", onclick: () => busy("Loading layer…", async () => { layer = l; sel = null; await load(); draw(); }) }, names[l] || "M" + l))),
+      boardWith(Object.keys(POS).map(Number), mk),
+      h("h2", {}, "Top-left function buttons"), h("div", { class: "row" }, FN_KEYS.map(k => mk(k, false))),
+      h("h2", {}, "Pedal attachment"), h("div", { class: "row" }, PEDAL_KEYS.map(k => mk(k, false))),
+      h("p", { class: "note" }, "Keyboard-mode layers only apply in keyboard (PC) mode. Viewing a layer makes it the active layer on the controller. Moving WASD/arrow keys around disables SOCD for that layer (firmware behaviour)."));
+    side.innerHTML = "";
+    const c = h("div", { class: "card" });
+    side.append(c);
+    c.append(h("h2", {}, `Layer M${layer} name`), h("div", { class: "flex" },
+      h("input", { type: "text", maxLength: 10, value: names[layer], id: "lname" }),
+      h("button", { onclick: async () => { names[layer] = $("lname").value; await KB.writeName(layer, names[layer]); log(`✔ layer M${layer} renamed`); draw(); } }, "Rename")));
+    if (sel) {
+      c.append(h("h2", {}, `Key ${sel} on M${layer}: ${actName(keys[sel])}`),
+        actionEditor(keys[sel], a => busy("Writing key…", async () => { await KB.writeKey(sel, a); keys[sel] = await KB.readKey(sel); log(`✔ key ${sel} = ${actName(keys[sel])}`); draw(); })));
+    } else c.append(h("p", { class: "note" }, "Click a button to change what it sends."));
+    side.append(h("div", { class: "card" }, h("h2", {}, "Layer tools"), h("div", { class: "flex" },
+      h("button", { onclick: () => download(`kassai-layer-M${layer}.json`, { name: names[layer], keys }) }, "Export layer"),
+      h("button", { onclick: async () => { const j = await pickFile(); if (!j) return; await busy("Writing layer…", async () => { for (const [k, a] of Object.entries(j.keys)) await KB.writeKey(+k, a); await load(); }); draw(); } }, "Import into this layer"),
+      h("button", { onclick: () => { if (confirm("Reset ALL keyboard layers to factory defaults?")) busy("Resetting…", async () => { await KB.factoryReset(); await load(); draw(); }); } }, "Factory-reset keyboard mode"))));
+  };
+  await busy("Reading keyboard layer…", load);
+  draw();
+});
+
+/* ---------- Macros ---------- */
+page("macro", "Macros", async (el) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  let n = 1, steps = [];
+  const wrap = h("div", { class: "card", style: "max-width:900px" });
+  el.append(wrap);
+  const load = async () => { steps = MACRO.decode(await MACRO.readRaw(n)); };
+  const kindSel = s => h("select", { onchange: e => { s.kind = e.target.value; s.code = s.kind === "key" ? 4 : 1; draw(); } }, opts([["key", "Key"], ["consumer", "Media"], ["mouse", "Mouse"]], s.kind));
+  const codeSel = s => h("select", { onchange: e => s.code = +e.target.value }, opts(s.kind === "key" ? HIDK_LIST : s.kind === "consumer" ? Object.entries(CONSUMER) : Object.entries(MOUSEB), s.code));
+  const draw = () => {
+    const bytes = MACRO.encode(steps).length;
+    wrap.innerHTML = "";
+    wrap.append(h("div", { class: "tabs2" }, Array.from({ length: 14 }, (_, i) => h("button", { class: i + 1 === n ? "on" : "", onclick: () => busy("Reading macro…", async () => { n = i + 1; await load(); draw(); }) }, "M" + (i + 1)))));
+    const list = h("div", { class: "steps" });
+    steps.forEach((s, i) => {
+      const row = h("div", { class: "step" }, h("b", {}, i + 1),
+        h("select", { onchange: e => { const op = e.target.value; steps[i] = { op, kind: "key", code: 4, ms: 50, min: 10, max: 50, text: "", dir: "up" }; draw(); } },
+          opts([["tap", "Tap"], ["down", "Press"], ["up", "Release"], ["delay", "Delay"], ["rdelay", "Random delay"], ["text", "Type text"], ["move", "Mouse move"]], s.op)));
+      if (["tap", "down", "up"].includes(s.op)) row.append(kindSel(s), codeSel(s));
+      if (s.op === "delay") row.append(h("input", { type: "number", min: 1, max: 999, value: s.ms, oninput: e => s.ms = +e.target.value }), " ms");
+      if (s.op === "rdelay") row.append(h("input", { type: "number", min: 1, max: 999, value: s.min, oninput: e => s.min = +e.target.value }), " – ", h("input", { type: "number", min: 1, max: 999, value: s.max, oninput: e => s.max = +e.target.value }), " ms");
+      if (s.op === "text") row.append(h("input", { type: "text", value: s.text, style: "width:260px", oninput: e => s.text = e.target.value }));
+      if (s.op === "move") row.append(h("select", { onchange: e => s.dir = e.target.value }, opts(Object.entries(MOVES), s.dir)));
+      row.append(h("span", { style: "margin-left:auto" }),
+        h("button", { class: "small", disabled: i === 0, onclick: () => { [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; draw(); } }, "↑"),
+        h("button", { class: "small", disabled: i === steps.length - 1, onclick: () => { [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]]; draw(); } }, "↓"),
+        h("button", { class: "small", onclick: () => { steps.splice(i, 1); draw(); } }, "✕"));
+      list.append(row);
+    });
+    wrap.append(h("h2", {}, `Macro M${n}`), list,
+      h("div", { class: "flex", style: "margin-top:10px" },
+        h("button", { onclick: () => { steps.push({ op: "tap", kind: "key", code: 4 }); draw(); } }, "+ Add step"),
+        h("button", { class: "primary", onclick: () => busy("Saving macro…", async () => {
+          const unmatched = steps.filter(s => s.op === "down" && !steps.some(t => t.op === "up" && t.kind === s.kind && t.code === s.code));
+          if (unmatched.length && !confirm("Some presses have no matching release — the key would stay held. Save anyway?")) return;
+          await MACRO.writeRaw(n, MACRO.encode(steps)); await load(); log(`✔ macro M${n} saved (${MACRO.encode(steps).length} bytes)`); draw();
+        }) }, "Save macro"),
+        h("button", { onclick: () => { if (confirm(`Clear macro M${n}? (press Save to apply)`)) { steps = []; draw(); } } }, "Clear"),
+        h("span", { class: bytes > MACRO.MAX ? "warn" : "note" }, `${bytes} / ${MACRO.MAX} bytes`)),
+      h("p", { class: "note" }, "Assign a macro to a button on the Keyboard mode tab (action type “Macro”). Macros work in keyboard mode. Text typing supports US-layout ASCII."));
+  };
+  await busy("Reading macro…", load); draw();
+});
+
+/* ---------- Dynamic keystroke ---------- */
+page("dk", "Dynamic keystroke", async (el) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  let n = 1, st = await DK.read(1);
+  const wrap = h("div", { class: "card", style: "max-width:900px" });
+  el.append(wrap);
+  const draw = () => {
+    wrap.innerHTML = "";
+    wrap.append(h("div", { class: "tabs2" }, Array.from({ length: 14 }, (_, i) => h("button", { class: i + 1 === n ? "on" : "", onclick: () => busy("Reading…", async () => { n = i + 1; st = await DK.read(n); draw(); }) }, "DK" + (i + 1)))));
+    const tbl = h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Stage"), h("th", {}, "Window start (mm)"), h("th", {}, "Window end (mm)"), h("th", {}, "Action"))));
+    const tb = h("tbody", {});
+    st.forEach((s, i) => {
+      const actCell = h("td", {}, h("span", {}, actName(s.act) + " "));
+      const btn = h("button", { class: "small", onclick: () => { actCell.innerHTML = ""; actCell.append(actionEditor(s.act, a => { s.act = a; draw(); }, { allowFn: false, allowMacro: false, allowCombo: false, allowMove: false })); } }, "change");
+      actCell.append(btn);
+      tb.append(h("tr", {}, h("td", {}, i + 1),
+        h("td", {}, h("input", { type: "number", step: 0.1, min: 0.1, max: 1.5, value: (s.start / 10).toFixed(1), oninput: e => s.start = clamp(e.target.value * 10, 1, 15) })),
+        h("td", {}, h("input", { type: "number", step: 0.1, min: 0.1, max: 1.5, value: (s.end / 10).toFixed(1), oninput: e => s.end = clamp(e.target.value * 10, 1, 15) })),
+        actCell));
+    });
+    tbl.append(tb);
+    wrap.append(h("h2", {}, `Dynamic keystroke DK${n}`), tbl,
+      h("div", { class: "flex", style: "margin-top:10px" }, h("button", { class: "primary", onclick: () => busy("Saving…", async () => { await DK.write(n, st); st = await DK.read(n); log(`✔ DK${n} saved`); draw(); }) }, "Save DK" + n)),
+      h("p", { class: "note" }, "A DK slot fires up to four actions depending on how deep the button is pressed. Assign the slot to a button on the Keyboard mode tab (action type “Dynamic keystroke”). Window values are raw depth bytes from the firmware (0.1 mm units); semantics are inferred from the official tool, so test before relying on it."));
+  };
+  draw();
+});
+
+/* ---------- Gamepad input test (browser Gamepad API, works without Connect) ---------- */
+const STD_BTN = [["A", "✕"], ["B", "○"], ["X", "□"], ["Y", "△"], ["LB", "L1"], ["RB", "R1"], ["LT", "L2"], ["RT", "R2"], ["Back", "Share"], ["Start", "Options"],
+  ["LS", "L3"], ["RS", "R3"], ["Up", "Up"], ["Down", "Down"], ["Left", "Left"], ["Right", "Right"], ["Guide", "PS"], ["Touchpad", "Touchpad"]];
+page("pad", "Input test", async (el, P) => {
+  el.innerHTML = "";
+  const head = h("div", { class: "flex" }), pads = h("div", {}), hist = h("div", { class: "note", style: "max-height:260px;overflow:auto;font-family:monospace" });
+  let style = gpStyle, raf = 0, prev = {}, t0 = performance.now(), lastSig = "";
+  const lbl = i => STD_BTN[i] ? STD_BTN[i][style === "ps" ? 1 : 0] : "B" + i;
+  el.append(h("div", { class: "card" }, h("h2", {}, "Controller-mode input test"),
+    h("p", { class: "note" }, "Put the Kassai in controller mode and press any button — browsers only show a gamepad after its first press. This shows exactly what games see; it needs no Connect and no configuration interface."),
+    head), pads, h("div", { class: "card" }, h("h2", {}, "Press log (ms since page open)"), h("div", { class: "flex", style: "margin-bottom:6px" },
+      h("button", { class: "small", onclick: () => { hist.innerHTML = ""; t0 = performance.now(); } }, "Clear")), hist));
+  head.append(h("span", { class: "note" }, "Labels:"), h("div", { class: "seg" }, [["xbox", "Xbox"], ["ps", "PlayStation"]].map(([v, t]) =>
+    h("button", { class: style === v ? "on" : "", onclick: e => { style = gpStyle = v; pref.set("kassai.gpStyle", v); e.target.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === e.target)); } }, t))));
+  const dirOf = (u, d, l, r) => { const v = u && !d ? "↑" : d && !u ? "↓" : "", hz = l && !r ? "←" : r && !l ? "→" : ""; return ({ "↑←": "↖", "↑→": "↗", "↓←": "↙", "↓→": "↘" })[v + hz] || v || hz || "·"; };
+  const tick = () => {
+    const list = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+    const sig = style + JSON.stringify(list.map(g => [g.id, g.buttons.map(b => b.value), g.axes.map(a => a.toFixed(2))]));
+    if (sig === lastSig) { raf = requestAnimationFrame(tick); return; }
+    lastSig = sig;
+    pads.innerHTML = "";
+    if (!list.length) pads.append(h("div", { class: "card note" }, "No gamepad seen yet — press a button on the controller (in controller mode)."));
+    for (const g of list) {
+      const std = g.mapping === "standard", pressed = g.buttons.map(b => b.pressed);
+      const p0 = prev[g.index] || [];
+      pressed.forEach((on, i) => { if (on !== !!p0[i]) hist.prepend(h("div", {}, `${(performance.now() - t0).toFixed(0).padStart(7)}  pad${g.index}  ${std ? lbl(i) : "button " + i}  ${on ? "down" : "up"}`)); });
+      prev[g.index] = pressed;
+      const card = h("div", { class: "card" }, h("h2", {}, `Pad ${g.index}: ${g.id}`), h("p", { class: "note" }, `mapping: ${g.mapping || "non-standard (raw indices)"} · ${g.buttons.length} buttons · ${g.axes.length} axes`));
+      if (std) {
+        const u = pressed[12], d = pressed[13], l = pressed[14], r = pressed[15];
+        card.append(h("div", { class: "flex", style: "align-items:flex-start;gap:24px" },
+          h("div", { style: "text-align:center" }, h("div", { style: "font-size:56px;line-height:1;width:80px;height:80px;border:2px solid var(--line);border-radius:50%;display:flex;align-items:center;justify-content:center" }, dirOf(u, d, l, r)),
+            h("div", { class: "note" }, "D-pad result")),
+          h("div", { class: "row", style: "margin:0;max-width:520px" }, g.buttons.map((b, i) => i >= 12 && i <= 15 ? null :
+            h("div", { class: "key" + (b.pressed ? " lit" : ""), style: "position:relative;margin:0;width:auto;min-width:64px;height:40px;border-radius:8px" }, h("b", {}, lbl(i)), b.value > 0 && b.value < 1 ? h("small", {}, b.value.toFixed(2)) : null)))));
+        card.append(h("p", { class: "note" }, `Raw directions held: ${["Up", "Down", "Left", "Right"].filter((_, i) => pressed[12 + i]).join(" + ") || "none"} — use this to check SOCD (e.g. Left+Right should give · when set to Neutral).`));
+      } else {
+        card.append(h("div", { class: "row" }, g.buttons.map((b, i) => h("div", { class: "key" + (b.pressed ? " lit" : ""), style: "position:relative;margin:0;width:auto;min-width:50px;height:36px;border-radius:8px" }, h("b", {}, "" + i)))));
+      }
+      if (g.axes.length) card.append(h("p", { class: "note" }, "Axes: " + g.axes.map((a, i) => `${i}:${a.toFixed(2)}`).join("  ")));
+      pads.append(card);
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+  P.leave = async () => cancelAnimationFrame(raf);
+});
+
+/* ---------- Key test ---------- */
+page("test", "Key test", async (el, P) => {
+  el.innerHTML = "";
+  if (!HID.dev) { el.append(h("p", {}, "Not connected.")); return; }
+  const layer = await KB.getLayer();
+  const lit = new Set(), hist = h("div", { class: "note", style: "max-height:220px;overflow:auto" });
+  const mk = (k, abs) => keyEl(k, `${k}`, { abs, sub: "", cls: lit.has(k) ? "lit" : "" });
+  const area = h("div", {});
+  const draw = () => { area.innerHTML = ""; area.append(boardWith(Object.keys(POS).map(Number), mk), h("div", { class: "row" }, [...FN_KEYS, ...PEDAL_KEYS].map(k => mk(k, false)))); };
+  el.append(h("div", { class: "cols" }, area, h("div", { class: "card" }, h("h2", {}, "Events"), hist,
+    h("p", { class: "note" }, "Press buttons on the controller; they light up here with their physical key number. Use this to confirm which number is which button."))));
+  const onEv = d => {
+    if (d[0] !== 0x55 || ![32, 34, 35, 36, 37, 39].includes(d[3]) || !(d[9] === 1 || d[9] === 2)) return;
+    const k = d[4]; d[9] === 2 ? lit.add(k) : lit.delete(k);
+    hist.prepend(h("div", {}, `key ${k} ${d[9] === 2 ? "down" : "up"}  (${hex([...d.slice(3, 10)])})`));
+    draw();
+  };
+  HID.events.add(onEv);
+  await HID.write([85, 3, 88, 18, 2, 1, 0, 0]);
+  P.leave = async () => { HID.events.delete(onEv); await HID.write([85, 3, 88, 18, 2, 0, 0, 0]); await KB.setLayer(layer); };
+  draw();
+});
+
+/* =========================== Backup / restore all =========================== */
+async function backupAll() {
+  const b = { format: "kassai-offline-backup", version: 1, date: new Date().toISOString(), firmware: S.info?.fw };
+  b.controllerMap = await GP.read();
+  b.socd = await SOCD.read();
+  const tt = await TRAVEL.readTypes(); b.travelTypes = tt.types;
+  b.travel = {}; for (const k of ANALOG_KEYS) b.travel[k] = await TRAVEL.readKey(k);
+  b.inputSpeed = await TRAVEL.readSpeed();
+  b.keyDisable = await KB.readDisable();
+  const orig = await KB.getLayer(); b.activeLayer = orig;
+  b.layers = {};
+  for (let l = 1; l <= 5; l++) {
+    await KB.setLayer(l);
+    const keys = {}; for (let k = 1; k <= 24; k++) if (k !== 20) keys[k] = await KB.readKey(k);
+    b.layers[l] = { name: await KB.readName(l), keys };
+  }
+  await KB.setLayer(orig);
+  b.macros = {}; for (let n = 1; n <= 14; n++) b.macros[n] = MACRO.trimRaw(await MACRO.readRaw(n));
+  b.dk = {}; for (let n = 1; n <= 14; n++) b.dk[n] = await DK.read(n);
+  return b;
+}
+async function restoreAll(b) {
+  if (b.format !== "kassai-offline-backup") throw new Error("Not a Kassai offline backup file");
+  if (b.controllerMap) { await GP.write(b.controllerMap); log("restored controller map"); }
+  if (b.socd) { await SOCD.write(b.socd); log("restored SOCD"); }
+  if (b.travelTypes) { await TRAVEL.writeTypes(b.travelTypes); log("restored travel types"); }
+  if (b.travel) { for (const [k, s] of Object.entries(b.travel)) if (s.mode >= 1 && s.mode <= 4) await TRAVEL.writeKey(+k, s); await HID.commit(); log("restored actuation"); }
+  if (b.inputSpeed) await TRAVEL.writeSpeed(b.inputSpeed);
+  if (b.macros) { for (const [n, raw] of Object.entries(b.macros)) await MACRO.writeRaw(+n, raw); log("restored macros"); }
+  if (b.dk) { for (const [n, st] of Object.entries(b.dk)) await DK.write(+n, st); log("restored dynamic keystrokes"); }
+  if (b.layers) {
+    for (const [l, L] of Object.entries(b.layers)) {
+      await KB.setLayer(+l);
+      for (const [k, a] of Object.entries(L.keys)) await KB.writeKey(+k, a);
+      if (L.name != null) await KB.writeName(+l, L.name);
+      log(`restored layer M${l}`);
+    }
+    await KB.setLayer(b.activeLayer || 1);
+  }
+  // keyDisable is backed up for reference only; it is never written back (semantics unconfirmed on this firmware).
+}
+
+/* =========================== Connect =========================== */
+async function refreshInfo() {
+  const a = await HID.read([85, 12, 97, 144, 1, 0, 0, 0]);
+  const f = await HID.read([85, 12, 97, 144, 2, 0, 0, 0]);
+  S.info = { hw: [...a.slice(5, 10)], fw: [...f.slice(5, 15)].join("").slice(0, 10) };
+  S.pedal = (await HID.read([85, 3, 88, 146, 5, 0, 0, 0]))[6];
+  S.layer = await KB.getLayer();
+}
+async function attach(d) {
+  if (!d.opened) await d.open();
+  HID.dev = d; d.addEventListener("inputreport", HID.onReport);
+  $("status").textContent = "Connected: " + d.productName; $("status").className = "ok";
+  $("bBackup").disabled = $("bRestore").disabled = false;
+  log(`connected ${d.productName}`);
+  HID.events.add(ev => { if (ev[0] === 0x55 && ev[3] === 21) { S.layer = ev[4]; log("controller switched to layer M" + ev[4]); } });
+  try { await refreshInfo(); } catch (e) { log("info read failed: " + e.message); }
+  show(current);
+}
+$("bConnect").onclick = async () => {
+  if (!("hid" in navigator)) { alert("WebHID is not available. Use Chrome or Edge."); return; }
+  try { const [d] = await navigator.hid.requestDevice({ filters: [{ vendorId: VID, usagePage: 0xFF00 }, { vendorId: VID, usagePage: 0x8C }] }); if (d) await attach(d); }
+  catch (e) { log("connect failed: " + e.message); }
+};
+$("bBackup").onclick = () => busy("Reading all settings (takes a few seconds)…", async () => {
+  const b = await backupAll(); download(`kassai-backup-${b.date.slice(0, 10)}.json`, b); log("✔ backup saved");
+});
+$("bRestore").onclick = async () => {
+  const b = await pickFile(); if (!b) return;
+  if (!confirm("Overwrite ALL controller settings with this backup?")) return;
+  await busy("Restoring all settings…", async () => { await restoreAll(b); log("✔ restore complete"); show(current); });
+};
+navigator.hid?.addEventListener("disconnect", e => {
+  if (e.device === HID.dev) { HID.dev = null; $("status").textContent = "Disconnected"; $("status").className = ""; $("bBackup").disabled = $("bRestore").disabled = true; show("info"); }
+});
+
+// Build nav
+for (const [id, p] of Object.entries(pages)) { p.btn = h("button", { onclick: () => show(id) }, p.title); $("nav").append(p.btn); $("main").append(p.el); }
+show("info");
+navigator.hid?.getDevices().then(ds => { const d = ds.find(d => d.vendorId === VID && d.collections.some(c => CFG_PAGES.includes(c.usagePage))); if (d) attach(d); });
+</script>
+</body>
+</html>

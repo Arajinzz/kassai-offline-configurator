@@ -1,0 +1,12 @@
+{
+  "name": "kassai-offline-tests",
+  "private": true,
+  "description": "Hardware-in-the-loop tests for kassai-offline.html (needs the controller plugged in).",
+  "scripts": {
+    "backup": "node test-backup.js ../kassai-offline.html ../tools/full-backup-latest.json",
+    "test:write": "node test-write.js ../kassai-offline.html backup-before-test.json",
+    "test:ui": "node ui-test.js ../kassai-offline.html",
+    "test:pad": "node ui-pad.js ../kassai-offline.html"
+  },
+  "dependencies": { "jsdom": "^24.0.0", "node-hid": "^3.0.0" }
+}

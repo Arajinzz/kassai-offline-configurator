@@ -1,0 +1,23 @@
+const fs = require("fs"), { JSDOM } = require("jsdom");
+const html = fs.readFileSync(process.argv[2], "utf8");
+const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: "http://127.0.0.1/" });
+const w = dom.window, errors = [];
+w.addEventListener("error", e => errors.push(e.message));
+const btns = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+const pad = { index: 0, id: "Kassai X (STANDARD GAMEPAD Vendor: 3783)", mapping: "standard", buttons: btns, axes: [0, 0, 0, 0] };
+w.navigator.getGamepads = () => [pad];
+w.navigator.hid = { getDevices: async () => [], addEventListener: () => {} };
+w.eval(html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>")));
+const $ = s => w.document.querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms));
+const press = (i, on) => { btns[i] = { pressed: on, value: on ? 1 : 0 }; };
+(async () => {
+  [...w.document.querySelectorAll("nav button")].find(b => b.textContent === "Input test").click(); await sleep(100);
+  press(0, true); press(14, true); press(15, true); await sleep(100);
+  console.log("L+R+A  dpad:", [...w.document.querySelectorAll('.page.on div')].find(d => d.style.fontSize === '56px')?.textContent, "| lit:", [...w.document.querySelectorAll(".page.on .key.lit b")].map(e => e.textContent));
+  press(15, false); press(12, true); await sleep(100);
+  console.log("U+L    dpad:", [...w.document.querySelectorAll('.page.on div')].find(d => d.style.fontSize === '56px')?.textContent);
+  [...w.document.querySelectorAll(".page.on .seg button")].find(b => b.textContent === "PlayStation").click(); await sleep(100);
+  console.log("PS lit:", [...w.document.querySelectorAll(".page.on .key.lit b")].map(e => e.textContent));
+  console.log("log:\n" + [...w.document.querySelectorAll(".page.on .card:last-child .note div")].map(e => e.textContent).join("\n"));
+  console.log(errors.length ? "ERRORS " + errors : "no errors"); process.exit(0);
+})();

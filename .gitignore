@@ -1,0 +1,6 @@
+node_modules/
+__pycache__/
+# personal backups / test artifacts
+kassai-backup-*.json
+tests/backup-before-test.json
+tools/full-backup-latest.json
