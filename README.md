@@ -39,6 +39,16 @@ python -m http.server 8000 --bind 127.0.0.1
 
 Then open http://127.0.0.1:8000/kassai-offline.html.
 
+## Android app (experimental)
+
+Chrome on Android can't talk to the controller (no WebHID), so there is a small app that runs the same configurator with Android's USB support underneath.
+
+1. Download `kassai-configurator.apk` from the [latest release](https://github.com/Arajinzz/kassai-offline-configurator/releases/latest) on the phone and install it (allow installing from your browser or file manager when asked).
+2. Put the Kassai in **keyboard mode** and plug it into the phone (USB-C to USB-C cable or an OTG adapter).
+3. Open the app, tap **Connect** and allow USB access. Everything works as on the PC, including profiles.
+
+Profiles saved in the app stay in the app; use **Export all profiles** on the PC and **Import** in the app to move them over. Exported files go to *Downloads/Kassai*. iPhones can't do this at all (iOS doesn't allow USB HID access).
+
 ## Keyboard mode vs controller mode
 
 - **Configuring needs keyboard mode.** In controller mode the Kassai presents itself as an Xbox 360 controller
@@ -92,6 +102,7 @@ Device → **Back up, then factory reset…**, or **Restore all…** with an ear
 
 ```
 kassai-offline.html     the app (open this)
+android/                Android app (WebView + USB host bridge), built by .github/workflows/android.yml
 PROTOCOL.md             reverse-engineered HID protocol
 tools/kassai.py         small CLI for the controller map (pip install hidapi)
 tools/factory-defaults.json   full backup of a factory-fresh unit (usable with "Restore all")
